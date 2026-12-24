@@ -1,6 +1,6 @@
 {
   "name": "followshot",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Product films for your README: one self-playing SVG where the camera follows the mouse.",
   "author": { "name": "chen256843-arch", "url": "https://github.com/chen256843-arch" },
   "homepage": "https://github.com/chen256843-arch/followshot",
