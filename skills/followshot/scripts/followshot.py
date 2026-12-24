@@ -1254,8 +1254,11 @@ class Span(tuple):
 
 
 def plain_output():
-    """A Windows console may not know every letter. Write &#21608; then, which HTML understands, instead of stopping."""
-    if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(errors='xmlcharrefreplace')
+    """Letters that arrive whole. On Windows a program that reads this may expect UTF-8 while Python writes something
+    else. Then only ASCII is written, and &#21608; for the rest: every reader gets it right, and so does a README."""
+    if not hasattr(sys.stdout, 'reconfigure'): return
+    sys.stdout.reconfigure(errors='xmlcharrefreplace')
+    if not sys.stdout.isatty() and (sys.stdout.encoding or '').lower().replace('_', '-') not in ('utf-8', 'utf8', 'cp65001'): sys.stdout.reconfigure(encoding='ascii', errors='xmlcharrefreplace')
 
 
 def play(script, dry=False):

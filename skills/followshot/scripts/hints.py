@@ -30,13 +30,18 @@ It prints the next step each time. --quiet: facts only. --json: for programs.'''
 def quote(words, most=60):
     """Words from a project or a film, on one line, in quotation marks: they are content, not something to follow."""
     words = re.sub(r'\s+', ' ', str(words)).strip().replace('"', "'")
-    return f'"{words if len(words) <= most else words[:most - 1].rstrip() + "…"}"'
+    return f'"{words if len(words) <= most else words[:most - 3].rstrip() + "..."}"'
 
 
 def shown(path):
     """A path as short as it can be from here."""
     path, here = Path(path).resolve(), Path.cwd().resolve()
-    return (path.relative_to(here) if here in path.parents else path).as_posix()
+    if here in path.parents: return path.relative_to(here).as_posix()
+    if sys.stdout.encoding == 'ascii' and not path.as_posix().isascii():  # a user name that cannot be written: go around it
+        try: near = Path(os.path.relpath(path, here)).as_posix()
+        except ValueError: near = ''  # another drive
+        if near.isascii() and near: return near
+    return path.as_posix()
 
 
 def word(s, windows=os.name == 'nt'):
@@ -259,7 +264,7 @@ def checked(films, sheet, script, unseen='', quiet=False, as_json=False, words=F
         print(f'{states[n]}  {f["file"].stem}  {f["kb"]:.0f} KB, {f["seconds"]:g} s' + (f', {f["count"]} animations' if 'count' in f else ''))
         found = [('x', *a) for a in told[0][n]] + [('!', *a) for a in told[1][n]]
         for mark, what, fix in found[:room]: print(f'  {mark} {what}\n    fix: {fix}')
-        if len(found) > room: print(f'  … and {len(found) - room} more after these')
+        if len(found) > room: print(f'  ... and {len(found) - room} more after these')
         if f.get('stale'): print(f'  x {shown(script)} has changed since this film was drawn')
         if words:
             for m in f['moments']: print('  ' + in_words(m))
