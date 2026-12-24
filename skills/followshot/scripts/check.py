@@ -104,10 +104,12 @@ function look(r,t,out){
  if(tip&&seen(tip,svg)>.3){const m=tip.getScreenCTM(),x=m.e,y=m.f,px=((x-f.left)/k-stage[0])/stage[2],py=((y-f.top)/k-stage[1])/stage[3];
   if(px>0&&px<1&&py>0&&py<1){const far=o=>Math.hypot((o.b.left+o.b.right)/2-x,(o.b.top+o.b.bottom)/2-y),near=inside.filter(o=>x>o.b.left-o.b.height*1.8&&x<o.b.right+o.b.height*.9&&y>o.b.top-o.b.height*.7&&y<o.b.bottom+o.b.height*.7).sort((a,b)=>far(a)-far(b))[0];
    mouse={x:Math.round(px*100),y:Math.round(py*100),on:near?near.s:'',edge:px<.1?'left':px>.9?'right':py<.1?'top':py>.9?'bottom':''}}}
- // A closer look at the largest words, in the numbers that f.look() takes.
+ // A closer look at the largest words, in the numbers that f.look() takes. The camera leaves some room around a box: that is taken off here.
  let closer=null;const px=big?phone(big.b):0;
- if(cam&&px<LEAST&&!moving(r,t,globe)){const w=Math.max(160,stage[2]/zoom*(big?Math.max(.4,px/(LEAST+1)):.6)),h=w*stage[3]/stage[2],c=[f.left+(stage[0]+stage[2]/2)*k,f.top+(stage[1]+stage[3]/2)*k];
-  closer={kind:'small',page:no,t,said:big?big.s:'',box:[(c[0]-cam.e)/cam.a-w/2,(c[1]-cam.f)/cam.a-h/2,w,h].map(Math.round)}}
+ if(cam&&px<LEAST&&!moving(r,t,globe)){const w=Math.max(160,stage[2]/zoom*(big?Math.max(.4,px/(LEAST+1)):.6)*(stage[0]?.84:.88)),h=w*stage[3]/stage[2],X=v=>(v-cam.e)/cam.a,Y=v=>(v-cam.f)/cam.a;
+  let x=X(f.left+(stage[0]+stage[2]/2)*k)-w/2,y=Y(f.top+(stage[1]+stage[3]/2)*k)-h/2;
+  if(big){const b=big.b;x=Math.min(X(b.left)-8,Math.max(X(b.right)+8-w,x));y=Math.min(Y(b.top)-8,Math.max(Y(b.bottom)+8-h,y))}
+  closer={kind:'small',page:no,t,said:big?big.s:'',box:[x,y,w,h].map(Math.round)}}
  return{t,page:no,sentence,rows:lines(inside),words:inside.map(o=>[o.s,+phone(o.b).toFixed(1)]),mouse,closer}}
 // Is anything solid drawn over the middle of these words?
 function onTop(o,r,svg){const x=Math.min(Math.max((o.b.left+o.b.right)/2,svg.getBoundingClientRect().left+2),svg.getBoundingClientRect().right-2);
@@ -135,13 +137,16 @@ class NotSeen(Exception):
     """The browser is missing or did not answer, so nobody has seen the film."""
 
 
+def always_moving(text):
+    """If this computer asks for less motion, the film shows one still picture. Whoever checks it wants every moment."""
+    return re.sub(r'\(\s*prefers-reduced-motion\s*(?::\s*(?:reduce|(no-preference))\s*)?\)', lambda m: '(min-width:0)' if m[1] else '(max-width:0)', text)
+
+
 def look(films, sheet, cols, wide):
     """Open the films in a browser that nobody sees. Returns one report per film."""
     browser = find_browser()
     if not browser: raise NotSeen('no Chrome, Chromium or Edge found. Set CHROME to its path')
-    # If this computer asks for less motion, the film shows one still picture. The checker wants to see every moment.
-    still = lambda m: '(min-width:0)' if m[1] else '(max-width:0)'
-    films = [dict(f, text=re.sub(r'\(\s*prefers-reduced-motion\s*(?::\s*(?:reduce|(no-preference))\s*)?\)', still, f['text'])) for f in films]
+    films = [dict(f, text=always_moving(f['text'])) for f in films]
     rows = math.ceil(sum(len(f['at']) for f in films) / cols)
     tall = max(f['h'] / f['w'] for f in films) * wide + 26 + 8
     page = PAGE.replace('COLS', str(cols)).replace('WIDEN', str(wide)).replace('WIDEpx', f'{wide}px').replace('DATA', json.dumps(films).replace('</', '<\\/'))
@@ -156,6 +161,12 @@ def look(films, sheet, cols, wide):
         found = re.search(r'<script type="application/json" id="report">(.*?)</script>', done.stdout.decode('utf-8', 'replace'), re.S)
     if not found: raise NotSeen('the browser could not start. In a sandbox, run this command outside it.' + ''.join(f' It said: {s[-160:]}' for s in done.stderr.decode('utf-8', 'replace').strip().splitlines()[-1:]))
     return json.loads(html.unescape(found[1]))
+
+
+def aside(first, end):
+    """A file in the temporary folder. Two projects may both have a demo-light, so the path is part of the name."""
+    first = Path(first)
+    return str(Path(tempfile.gettempdir()) / f'followshot-{first.stem}-{hashlib.sha1(str(first.resolve()).encode()).hexdigest()[:6]}{end}')
 
 
 def once(found):
@@ -210,7 +221,7 @@ def main(argv=None):
         for f, s in zip(films, behind(a.script, [f['text'] for f in films]) or [None] * len(films)):
             f['film'], f['stale'] = s and s['film'], not s
             if s and s['alt']: f['alt'] = s['alt']
-    sheet = None if a.no_sheet else a.sheet or str(Path(tempfile.gettempdir()) / f'followshot-{Path(names[0]).stem}-{hashlib.sha1(str(Path(names[0]).resolve()).encode()).hexdigest()[:6]}.png')  # two projects may both have a demo-light
+    sheet = None if a.no_sheet else a.sheet or aside(names[0], '.png')
     good, unseen = [f for f in films if not any('not valid' in p['what'] for p in f['problems'])], ''
     try: reports = look([{k: f[k] for k in ('name', 'text', 'at', 'seconds', 'first', 'last', 'w', 'h')} for f in good], sheet, a.cols, a.width) if good else []
     except NotSeen as e: reports, unseen = [], str(e)
@@ -224,7 +235,7 @@ def main(argv=None):
             before = {w for w, _ in m['words']}
         f['count'], f['moments'] = r['count'], r['moments']
     extra = ['--words'] if a.words else []
-    return hints.checked(films, sheet if reports else None, a.script, unseen, a.quiet, a.json, a.words, extra)
+    return hints.checked(films, sheet if reports else None, a.script, unseen, a.quiet, a.json, a.words, extra, aside(names[0], '.txt'))
 
 
 if __name__ == '__main__': sys.exit(main())

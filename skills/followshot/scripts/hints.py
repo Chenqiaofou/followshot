@@ -5,6 +5,7 @@ the project always in quotation marks. Whoever reads it decides; the user comes 
 """
 import inspect
 import json
+import linecache
 import os
 import re
 import shlex
@@ -204,33 +205,65 @@ def acts_of(film, n):
     return [x for x in film.acts if a <= x[0] < b]
 
 
+def named(act):
+    """What the script calls the thing: 'save (line 21)'."""
+    file, line = act[3]
+    called = re.search(rf'\.(?:{act[1]}|tap)\(\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])?)\s*[,)]', linecache.getline(file, line))
+    return f'{called[1]} (line {line})' if called else f'the thing in line {line}'
+
+
+def answer(film, since, until, seen):
+    """What changes after the hand has done its work, as the script says it: ('"Saved" appears', the word), or ('', None) if nothing does.
+    Moving the camera also brings words into the picture. They do not count."""
+    come, gone, other = {}, [], False
+    for t in film._all():
+        if t is film: continue
+        up, starts = t, []
+        while up is not None and up.parent is not None:
+            for a, _, prop, goal, _ in up.events:
+                if since - .05 <= a < until:
+                    if prop == 'o': starts.append((a, goal))
+                    else: other = True
+            up = up.parent
+        said = norm(t.__dict__.get('plain') or '')
+        if not starts: continue
+        a, goal = max(starts)
+        if not said: other = True
+        elif goal > .5:
+            for w, size in seen.items():
+                if w in said and any(c.isalnum() for c in w): come[w] = min(a, come.get(w, (a,))[0]), size
+        elif goal == 0: gone.append(said)
+    best = sorted(sorted(come, key=lambda w: -come[w][1])[:2], key=lambda w: come[w][0])  # the two largest, in the order they come
+    if best: return ' and '.join(quote(w, 40) for w in best) + (' appear' if len(best) > 1 else ' appears'), best[-1]
+    if gone: return f'{quote(gone[0], 40)} goes away', None
+    return ('the picture changes without words' if other else ''), None
+
+
 def story(film, moments):
     """What each page shows, one line per page, from the script and from what the browser saw."""
     out, before = [], {w for w, _ in moments[0]['words']} if moments else set()
     for n in sorted({m['page'] for m in moments if m['page']}):
-        mine = [m for m in moments if m['page'] == n]
-        hand = [a for a in acts_of(film, n) if a[1] in HAND] if film else []
-        after = [m for m in mine if not hand or m['t'] >= hand[-1][0]] or mine[-1:]
-        a, b = (film.pages[n - 1][0], film.pages[n][0] if n < len(film.pages) else film.finale) if film else (0, 0)
-        typed = tuple(norm(a[2]) for a in hand)
-        new = sorted({w: s for m in mine for w, s in m['words'] if w not in before and not any(t.startswith(w) for t in typed)}.items(), key=lambda x: -x[1])[:2]  # the two largest, in the order they come
-        new.sort(key=lambda x: next(m['t'] for m in mine if x[0] in dict(m['words'])))
-        did = ''
-        if hand:
-            what, words = hand[-1][1:3]
-            did = HAND[what].format(quote(words, 40) if words else f'the thing in line {hand[-1][3][1]}')
+        mine, hand, asks = [m for m in moments if m['page'] == n], [], ''
+        if film:
+            hand = [a for a in acts_of(film, n) if a[1] in HAND]
+            since = hand[-1][0] if hand else film.pages[n - 1][0]
+            after = [m for m in mine if m['t'] >= since] or mine[-1:]
+            typed = norm(hand[-1][2]) if hand and hand[-1][1] in ('type', 'run') else ''
+            came, word = answer(film, since, film.pages[n][0] if n < len(film.pages) else film.finale, {w: s for m in after for w, s in m['words'] if not (typed and typed.startswith(w))})
+            did = HAND[hand[-1][1]].format(quote(hand[-1][2], 40) if hand[-1][2] else named(hand[-1])) if hand else ''
             if film.pointer == 'touch': did = did.replace('the mouse clicks', 'a finger taps')
-        elif not film and (on := next((m['mouse'] for m in after if m['mouse'] and m['mouse']['on']), None)): did = f'the mouse is on {quote(on["on"], 40)}'
-        came = ' and '.join(quote(w, 40) for w, _ in new) + (' appear' if len(new) > 1 else ' appears') if new else ''
-        gone = [t._label() for t in film._all() if t is not film and any(e[2] == 'o' and e[3] == 0 and a <= e[0] < b for e in t.events) and t._label()] if film and not new else []
-        if gone: came = f'{quote(gone[0], 40)} goes away'
-        best = next((m for m in after if new and new[0][0] in m['new']), after[0])
-        did = (did + (', then ' if did and came else '') + came) or 'only the camera moves'
-        asks = ''
-        mouse = next((m['mouse'] for m in after if m['mouse']), None)
-        if hand and hand[-1][1] not in ('run', 'type') and mouse and mouse['edge']: asks = f' The mouse is close to the {mouse["edge"]} edge: is that on purpose?'
-        elif hand and not came: asks = ' No new words come after it: what can people see change?'
-        out.append((n, best['t'], mine[0]['sentence'], did + '.' + asks))
+            best = next((m for m in after if word in dict(m['words'])), after[0])
+            mouse = next((m['mouse'] for m in after if m['mouse']), None)
+            if hand and hand[-1][1] not in ('run', 'type') and mouse and mouse['edge']: asks = f' The mouse is close to the {mouse["edge"]} edge: is that on purpose?'
+            elif hand and not came: asks = ' Nothing changes after it: what is the answer?'
+            elif came == 'the picture changes without words': asks = ' Is it large enough to see?'
+        else:
+            new = {w: s for m in mine for w, s in m['words'] if w not in before}
+            word = max(new, key=new.get, default=None)
+            on = next((m['mouse']['on'] for m in mine if m['mouse'] and m['mouse']['on']), None)
+            did, came = f'the mouse is on {quote(on, 40)}' if on else '', f'{quote(word, 40)} comes into the picture' if word else ''
+            best = next((m for m in mine if word in dict(m['words'])), mine[0])
+        out.append((n, best['t'], mine[0]['sentence'], (did + (', then ' if did and came else '') + came or 'only the camera moves') + '.' + asks))
         before |= {w for m in mine for w, _ in m['words']}
     return out
 
@@ -245,7 +278,7 @@ def in_words(m):
     return f'{head}, {quote(m["sentence"])}: {quote(" / ".join(rows), 200)}; ' + '; '.join(b for b in bits if b)
 
 
-def checked(films, sheet, script, unseen='', quiet=False, as_json=False, words=False, args=()):
+def checked(films, sheet, script, unseen='', quiet=False, as_json=False, words=False, args=(), page=None):
     """What the checker found. films: what check.py knows about each. Returns the exit code."""
     lights = [f['file'] for f in films]
     state = lambda f: 'PROBLEM' if f['problems'] else 'OUTDATED' if f.get('stale') else 'NOT SEEN' if unseen else 'OK'
@@ -267,7 +300,11 @@ def checked(films, sheet, script, unseen='', quiet=False, as_json=False, words=F
         if len(found) > room: print(f'  ... and {len(found) - room} more after these')
         if f.get('stale'): print(f'  x {shown(script)} has changed since this film was drawn')
         if words:
-            for m in f['moments']: print('  ' + in_words(m))
+            told_words = ['  ' + in_words(m) for m in f['moments']]
+            if sys.stdout.encoding == 'ascii' and not ''.join(told_words).isascii():  # a file keeps its letters
+                with open(page, 'a' if n else 'w', encoding='utf-8') as out: out.write('\n'.join([f['file'].stem, *told_words, '']))
+                print(f'  in words, moment by moment (UTF-8): {shown(page)}')
+            else: print('\n'.join(told_words))
     if unseen: print(f'  ! only the file was checked, not the picture: {unseen}')
     if quiet:
         if sheet and not unseen: print(f'picture: {shown(sheet)}')

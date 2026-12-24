@@ -31,7 +31,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
 
 SAVED, DRY, RUNNER = [], False, False  # what the script saved; only listen, write nothing; followshot.py runs the script
 
@@ -671,6 +671,9 @@ class Thing:
 
 # ---------------------------------------------------------------- the camera and the hand
 
+CREEP = 1.03  # while the camera rests, it still moves in, by this much
+
+
 class Camera:
     """Shots: (start, end, x, y, zoom). x and y are the point of the world in the middle of the stage."""
 
@@ -691,7 +694,7 @@ class Camera:
                 far = math.hypot(x - p[0], y - p[1])
                 lift = 1 - min(.12, far / 2600) * math.sin(math.pi * e) if abs(z / p[2] - 1) < .3 else 1
                 return p[0] + (x - p[0]) * w, p[1] + (y - p[1]) * w, zoom * lift
-            creep = 1 if last or z <= self.first[2] * 1.02 else 1 + .03 * sine((t - b) / max(.01, until - b))
+            creep = 1 if last or z <= self.first[2] * 1.02 else 1 + (CREEP - 1) * sine((t - b) / max(.01, until - b))
             now = (x, y, z * creep)
         return now
 
@@ -737,11 +740,13 @@ class Film(Thing):
         self.pages, self.beats, self.clicks, self.rings, self.away = [], [], [], [], []
         self.acts = []  # what happens, for the checker: (second, what, words on it, line in the script)
         self.camera = self.hand = self.eyes = None
+        self.keep, self.clear = {}, (8, 12) if layout == 'top' else (24, 8)  # what each shot has to show; the edge of the stage that is not clear
         self.css, self.count_css, self.clips, self.idles, self.warnings, self.done = [], 0, {}, set(), [], None
 
     def color(self, name):
         """The code for a named colour, for use in your own SVG: ink, sub, faint, line, hover, panel, side, bg, accent, soft, on, green, red, amber, white, black."""
         if isinstance(name, tuple): return f'\x01{name[0]}|{name[1]}\x02'
+        if name is None: return 'none'
         if name in ('none', 'currentColor') or name[:1] == '#' or name.startswith('url('): return name
         if name not in self.palettes['light']: raise pick(f'There is no colour "{name}". Use "#RRGGBB", (light, dark), or a name', name, [k for k in self.palettes['light'] if k != 'shadow'])
         return f'\x01{name}\x02'
@@ -768,7 +773,6 @@ class Film(Thing):
         self._begin()
         if self.layout == 'top': words = words.replace('\n', ' ')
         self.pages.append((self.now, words, script_line()))
-        self.beats.append(round(self.now + .7, 2))
         return self
 
     # -- the camera -----------------------------------------------------------------------
@@ -812,8 +816,9 @@ class Film(Thing):
     def _shoot(self, target, zoom=None, time=None):
         x, y, w, h = self._box(target)
         sx, sy, sw, sh = self.stage
-        room = (.82, .8) if isinstance(target, Thing) else (.97, .97)  # a box is taken at its word, a thing gets some air
-        fit = min(sw * room[0] / max(w, 1), sh * room[1] / max(h, 1))
+        mx, my = self.clear
+        room = (sw * .82, sh * .8) if isinstance(target, Thing) else ((sw - 2 * mx - 16) / CREEP, (sh - 2 * my - 8) / CREEP)  # a thing gets some air, a box just stays whole
+        fit = min(room[0] / max(w, 1), room[1] / max(h, 1))
         z = max(self.wide[2], zoom or min(fit, (1.8 if self.layout == 'top' else 1.55) if isinstance(target, Thing) else 9))
         at = [x + w / 2, y + h / 2]
         for i in (0, 1):  # Stay close to the world, so the frame is never half empty.
@@ -824,6 +829,7 @@ class Film(Thing):
         if far < 6 and abs(z / now[2] - 1) < .04: return self
         time = time or min(1.45, max(.95, .85 + far / 1900 + abs(math.log(z / now[2])) * .22))
         if self.camera.shots and self.camera.shots[-1][1] > self.now: self.now = self.camera.shots[-1][1]
+        self.keep[len(self.camera.shots)] = x, y, w, h
         self.camera.shots.append((self.now, self.now + time, *at, z))
         return self
 
@@ -849,9 +855,27 @@ class Film(Thing):
         if close <= 0: return x, y, z
         eyes = [self.eyes.at(t - n * .09) for n in range(7)]
         ex, ey = sum(e[0] for e in eyes) / 7, sum(e[1] for e in eyes) / 7
-        reach = 90 / z
-        soft = lambda d: reach * math.tanh(d * .16 / reach)
-        return x + soft(ex - x) * close, y + soft(ey - y) * close, z
+        left, right, up, down = self._lean(t)
+        soft = lambda d, back, on: math.copysign(r * math.tanh(abs(d) * .16 / r), d) if (r := on if d > 0 else back) > .01 else 0
+        return x + soft(ex - x, left, right) * close, y + soft(ey - y, up, down) * close, z
+
+    def _lean(self, t):
+        """How far the camera may drift at this moment to the left, right, up and down, so that nothing it was asked to show is cut off."""
+        def free(n):
+            if n < 0: return (90 / self.wide[2],) * 4
+            _, _, cx, cy, z = self.camera.shots[n]
+            most, z = 90 / z, z * CREEP
+            if n not in self.keep: return (most,) * 4
+            x, y, w, h = self.keep[n]
+            vw, vh = (self.stage[2] / 2 - self.clear[0]) / z, (self.stage[3] / 2 - self.clear[1]) / z
+            room = (cx + vw - x - w, x - cx + vw) if w <= 2 * vw else (most, most)
+            room += (cy + vh - y - h, y - cy + vh) if h <= 2 * vh else (most, most)
+            return tuple(min(most, max(0, r)) for r in room)
+        n = sum(s[0] <= t for s in self.camera.shots) - 1
+        if n < 0: return free(-1)
+        a, b = self.camera.shots[n][:2]
+        e = sine((t - a) / (b - a))
+        return tuple(p + (q - p) * e for p, q in zip(free(n - 1), free(n)))
 
     def _framed(self, x, y):
         cx, cy, z = self.camera.base(self.now + 9)
@@ -860,10 +884,11 @@ class Film(Thing):
 
     # -- the hand ------------------------------------------------------------------------
 
-    def point(self, target, at=(.5, .55), see=None, zoom=None, still=False):
+    def point(self, target, at=None, see=None, zoom=None, still=False):
         """Move the mouse to a thing. The camera comes along, unless still=True or it is already in the picture."""
         self._begin()
         x, y, w, h = self._box(target)
+        at = at or ((.75, .8) if self.pointer == 'mouse' and h <= 60 and isinstance(target, Thing) and target._label() else (.5, .55))  # not on top of the words
         x, y = x + w * at[0], y + h * at[1]
         start = self.now
         if not still and (see is not None or zoom or not self._framed(x, y)): self._shoot(see if see is not None else target, zoom)
@@ -876,7 +901,7 @@ class Film(Thing):
         self.now += .1
         return self
 
-    def click(self, target, at=(.5, .55), see=None, zoom=None, still=False, press=True):
+    def click(self, target, at=None, see=None, zoom=None, still=False, press=True):
         """Go there and click. see: what the camera should frame, such as the card around a button."""
         self.point(target, at, see, zoom, still)
         self.now = round(self.now + .06, 3)
@@ -1156,8 +1181,8 @@ class Film(Thing):
         body = f'<g clip-path="url(#stage)"><g class="{dip}"><g class="{self._track(cam)}" data-world="1">{inside}</g></g></g>'
         c = self.color
         # The soft edges start early, are solid at first and lie on top, so no hairline shows when the picture is scaled.
-        if self.layout == 'top': body += ''.join(f'<rect y="{sy - 6}" width="{W}" height="32" fill="url(#fade)"{turn}/>' for turn in ('', f' transform="rotate(180 {W / 2:g} {sy + sh / 2:g})"'))
-        else: body += f'<rect x="{sx - 6}" width="50" height="{H}" fill="url(#fade)"/>'
+        if self.layout == 'top': body += ''.join(f'<rect y="{sy - 6}" width="{W}" height="22" fill="url(#fade)"{turn}/>' for turn in ('', f' transform="rotate(180 {W / 2:g} {sy + sh / 2:g})"'))
+        else: body += f'<rect x="{sx - 6}" width="36" height="{H}" fill="url(#fade)"/>'
         if self.clicks: body += f'<g clip-path="url(#stage)">{self._pointer()}</g>'
         body += self._words()
         grow = dict(spin='to{transform:rotate(360deg)}', blink='50%{opacity:.15}', breathe='50%{transform:scale(1.06)}', sway='0%,to{transform:rotate(-3deg)}50%{transform:rotate(3deg)}', bob='50%{transform:translateY(-4px)}')
@@ -1170,7 +1195,10 @@ class Film(Thing):
         said = '. '.join(p[1].replace('\n', ' ').rstrip('.。') for p in self.pages)
         label = esc(f'{self.name}: {self.tagline.rstrip(".。")}. {said}.')
         beats = []
-        for b in sorted(set(self.beats)):
+        def opened(at):  # the camera has arrived, and nobody has clicked yet
+            lands = max([s[1] for s in self.camera.shots if at <= s[0] < at + .7], default=0)
+            return round(max(at + .7, min([lands] + [c[0] - .05 for c in self.clicks if c[0] > at])), 2)
+        for b in sorted({*self.beats, *(opened(p[0]) for p in self.pages)}):
             if b < T and (not beats or b - beats[-1] > .4): beats.append(b)
         clips = ''.join(f'<clipPath id="{k}"><rect width="{num(w)}" height="{num(h)}" rx="{num(r)}"/></clipPath>' for (w, h, r), k in self.clips.items())
         self.body = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{label}" lang="{self.lang}" data-seconds="{num(T)}" data-beats="{" ".join(num(b) for b in beats)}">'
