@@ -139,6 +139,9 @@ def look(films, sheet, cols, wide):
     """Open the films in a browser that nobody sees. Returns one report per film."""
     browser = find_browser()
     if not browser: raise NotSeen('no Chrome, Chromium or Edge found. Set CHROME to its path')
+    # If this computer asks for less motion, the film shows one still picture. The checker wants to see every moment.
+    still = lambda m: '(min-width:0)' if m[1] else '(max-width:0)'
+    films = [dict(f, text=re.sub(r'\(\s*prefers-reduced-motion\s*(?::\s*(?:reduce|(no-preference))\s*)?\)', still, f['text'])) for f in films]
     rows = math.ceil(sum(len(f['at']) for f in films) / cols)
     tall = max(f['h'] / f['w'] for f in films) * wide + 26 + 8
     page = PAGE.replace('COLS', str(cols)).replace('WIDEN', str(wide)).replace('WIDEpx', f'{wide}px').replace('DATA', json.dumps(films).replace('</', '<\\/'))
