@@ -11,6 +11,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / 'skills/followshot'
@@ -407,6 +408,14 @@ class Picture(unittest.TestCase):
         b = win.button(300, 180, 'Go'); f.page('One.'); f.click(b); win.notice(420, 60, 'Done', 'It works').show('slide'); f.wait(1.5)
         self.assertEqual(self.look(f)[0], 0, self.look(f)[1])
 
+    def test_a_computer_that_wants_less_motion(self):
+        f, win = small()
+        b = win.button(300, 180, 'Go'); f.page('One.'); f.click(b); win.card(420, 60, 90, 60).show('slide').text(10, 30, 'much too long for this card'); f.wait(1.5)
+        found, run = lambda: self.look(f)[1].split('Suggested')[0], subprocess.run
+        usual = found()
+        self.assertIn('page 1, ', usual)
+        with mock.patch.object(check.subprocess, 'run', lambda cmd, **how: run([cmd[0], '--force-prefers-reduced-motion', *cmd[1:]], **how)): self.assertEqual(found(), usual)
+
     def test_words_that_do_not_fit(self):
         f, win = small()
         win.card(20, 60, 100, 60).text(10, 30, 'much too long for this card'); f.page('One.'); f.wait(2)
@@ -430,7 +439,7 @@ class Picture(unittest.TestCase):
             Path(tmp, 'a.svg').write_text(f.svg(), encoding='utf-8')
             said = io.StringIO()
             with redirect_stdout(said): check.main([str(Path(tmp, 'a.svg')), '--no-sheet', '--words', '--at', '0'])
-        self.assertIn('the opening, 0 s, "Test A film for the tests.": "Window / left right"; new: "Window", "left", "right"; largest: "left", 8 px on a phone; no mouse', said.getvalue())
+        self.assertRegex(said.getvalue(), 'the opening, 0 s, "Test A film for the tests.": "Window / left right"; new: "Window", "left", "right"; largest: "left", \\d+ px on a phone; no mouse')  # each system has its own letters
         self.assertNotIn('buried', said.getvalue())
         self.assertIn('Say that you have not seen the film yourself', said.getvalue())
 
