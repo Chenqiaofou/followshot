@@ -19,9 +19,9 @@ SKILL = ROOT / 'skills/followshot'
 sys.path.insert(0, str(SKILL / 'scripts'))
 import check
 import followshot
-import hints
-import project
 from followshot import EASE, ICONS, Film, ease, num, width, wrap
+
+hints, project = followshot.part('hints'), followshot.part('project')
 
 
 def small(**how):
@@ -118,6 +118,22 @@ class Things(unittest.TestCase):
         px, py, w, h = r.place(b)
         self.assertAlmostEqual(px + w / 2, x, 0)
         self.assertAlmostEqual(py + h / 2, y, 0)
+
+    def test_a_terminal_can_open_with_words_in_it(self):
+        f = Film('Test', 'A film for the tests.')
+        term = f.terminal(0, 0, 620, 360)
+        old = term.print('npm test'); term.print('148 passed', skip=1)
+        self.assertEqual((old.value('o', 0), term.row, term.ready.y + term.size), (1, 3, term.line_y(3)))  # the prompt waits below
+        f.page('One.')
+        f.run(term, 'pico scan')
+        new = term.print('done')
+        self.assertEqual((term.ready.value('o', f.now), new.value('o', 0), new.value('o', f.now + 1)), (0, 0, 1))
+
+    def test_a_terminal_that_answers_without_a_command(self):
+        f = Film('Test', 'A film for the tests.')
+        term = f.terminal(0, 0, 620, 360)
+        f.page('One.'); term.print('build started', delay=.5)
+        self.assertEqual((term.ready.value('o', f.now + .4), term.ready.value('o', f.now + .7)), (1, 0))
 
     def test_text_can_change(self):
         f, win = small()
@@ -264,6 +280,24 @@ class AnyAgent(unittest.TestCase):
         (self.home / 'docs/check.py').write_text("NAME = 'Neighbour'\n", encoding='utf-8')
         (self.home / 'docs/two.py').write_text("import sys, check\nfrom followshot import Film\nprint(check.NAME, __name__, len(sys.argv))\n", encoding='utf-8')
         self.assertEqual(self.run_it('followshot.py', 'docs/two.py', '--quiet').stdout.split(), [b'Neighbour', b'__main__', b'1'])
+
+    def test_a_project_with_the_same_file_names(self):
+        """hints.py, check.py and project.py are names that many projects use. Each side gets its own."""
+        for name in ('hints', 'check', 'project'): (self.home / 'docs' / f'{name}.py').write_text(f"MINE = 'my {name}'\n", encoding='utf-8')
+        film = (self.home / 'docs/film.py').read_text(encoding='utf-8')
+        ours, own = 'from followshot import Film\n', 'import hints, check, project\nprint(hints.MINE, check.MINE, project.MINE)\n'
+        self.assertIn(ours, film)
+        for order in (own + ours, ours + own):
+            (self.home / 'docs/film.py').write_text(film.replace(ours, order), encoding='utf-8')
+            for old_way in (False, True):  # with PYTHONPATH the script runs by itself, and save() has to find our file
+                for svg in (self.home / 'docs').glob('*.svg'): svg.unlink()
+                out = self.run_command([sys.executable, 'docs/film.py'], PYTHONPATH=os.pathsep.join(filter(None, [self.env.get('PYTHONPATH'), str(self.skill / 'scripts')]))) if old_way else self.run_it('followshot.py', 'docs/film.py')
+                self.assertEqual(out.returncode, 0, out.stdout)
+                self.assertTrue(out.stdout.startswith(b'my hints my check my project\n'), out.stdout)
+                self.assertIn(b'Suggested next step', out.stdout)
+            said = self.run_it('check.py', 'docs/demo-light.svg', '--script', 'docs/film.py', '--quiet')
+            self.assertNotIn(b'has changed since', said.stdout)
+            if check.find_browser(): self.assertEqual(said.returncode, 0, said.stdout)
 
     def test_wrong_names_are_explained(self):
         out = self.run_it('followshot.py', 'docs/nothing.py')
@@ -437,6 +471,16 @@ class Hints(unittest.TestCase):
                 ('README', 'Latin letters', 'README.md'), ('README', 'Chinese characters', 'README.zh-CN.md'),
                 ('screenshot?', 'docs/a.png', 'shown in the README'), ('colour', '#E0703A, called "--accent"', 'a.css:3')])
 
+    def test_the_line_about_the_project_is_about_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            line = lambda: dict((what, value) for what, value, _ in project.facts(tmp))['in one line']
+            Path(tmp, 'pyproject.toml').write_text('name = "pico-scripts"\ndescription = "Draws charts from the numbers of pico"\n', encoding='utf-8')
+            self.assertEqual(line(), 'Draws charts from the numbers of pico')
+            Path(tmp, 'README.md').write_text('# Pico\n\nA tiny timer for the menu bar.\n', encoding='utf-8')
+            self.assertEqual(line(), 'A tiny timer for the menu bar.')
+            Path(tmp, 'package.json').write_text('{"name": "@some/pico", "description": "Tiny menu bar timer"}', encoding='utf-8')
+            self.assertEqual(line(), 'Tiny menu bar timer')
+
 
 class Skill(unittest.TestCase):
     def test_the_skill_follows_the_rules(self):
@@ -536,14 +580,23 @@ class Picture(unittest.TestCase):
             self.assertNotIn('go closer', said, layout)
 
     def test_a_loop_that_jumps(self):
-        f, win = small()
-        f.page('One.'); f.wait(2)
-        svg = re.sub(r'(data-seconds=")[\d.]+', r'\g<1>3', f.svg())  # as if it ended in the middle
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, 'a.svg').write_text(svg, encoding='utf-8')
-            said = io.StringIO()
-            with redirect_stdout(said): check.main([str(Path(tmp, 'a.svg')), '--no-sheet'])
-        self.assertIn('the loop jumps', said.getvalue())
+        waves = '<svg width="90" height="90"><style>.wave{animation:wave 1.7s linear infinite}@keyframes wave{to{transform:translate(40px,9px)}}</style><g class="wave"><circle cx="20" cy="40" r="9" fill="#E5484D"/></g></svg>'
+        for picture in ('', waves):  # a picture that moves by itself has no seam, and hides none
+            f, win = small()
+            win.add(500, 200, 90, 90, picture)
+            box = win.card(40, 80, 90, 60)
+            f.page('One.'); box.to(dx=60, dy=30); f.wait(2)
+            good = f.svg()
+            moves = re.search(rf'animation:(k\d+) {num(f.done)}s[^}}]*}}@keyframes \1{{0%[^}}]*translate', good)
+            self.assertTrue(moves, 'the card has a movement of its own')
+            for svg, jumps in ((good, False),
+                               (re.sub(r'(data-seconds=")[\d.]+', r'\g<1>3', good), True),  # it ends in the middle
+                               (good.replace(f'animation:{moves[1]} {num(f.done)}s', f'animation:{moves[1]} {num(f.done * 1.4)}s'), True)):  # one thing comes back too late
+                with tempfile.TemporaryDirectory() as tmp:
+                    Path(tmp, 'a.svg').write_text(svg, encoding='utf-8')
+                    said = io.StringIO()
+                    with redirect_stdout(said): check.main([str(Path(tmp, 'a.svg')), '--no-sheet'])
+                (self.assertIn if jumps else self.assertNotIn)('the loop jumps', said.getvalue(), bool(picture))
 
 
 if __name__ == '__main__': unittest.main()
