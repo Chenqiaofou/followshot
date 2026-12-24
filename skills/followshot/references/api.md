@@ -62,7 +62,7 @@ Shapes: `rect(x, y, w, h, r, fill, stroke, thick)` · `circle(x, y, r, fill)` (x
 
 Words: `text(x, y, words, size=15, color='ink', weight=400, align='left', mono=False, limit=None)`. `y` is the line the letters stand on, `limit` wraps, words can be `[('ok ', 'green'), ('done', 'sub')]` · `lines(x, y, [200, 160, 180])` grey bars
 
-Windows: `browser(x, y, w, h, 'url')` content below y=48 · `window(x, y, w, h, 'title', side=0)` content below y=42 · `phone(x, y, w=270, h=560)` returns the screen, content below y=48 · `terminal(x, y, w, h, 'title', size=15)`, then `f.run(term, 'cmd')` and `term.print('text')` or `term.print([('ok ', 'green'), 'done'], delay=.2, skip=1)`; colours: green, red, amber, blue, dim, ink; `term.line_y(term.row)` is where the next line stands, x starts at 22
+Windows: `browser(x, y, w, h, 'url')` content below y=48 · `window(x, y, w, h, 'title', side=0)` content below y=42 · `phone(x, y, w=270, h=560)` returns the screen, content below y=48 · `terminal(x, y, w, h, 'title', size=15)`, then `f.run(term, 'cmd')` and `term.print('text')` or `term.print([('ok ', 'green'), 'done'], delay=.2, skip=1)`; colours: green, red, amber, blue, dim, ink. What you print before the first page is already there when the film opens: `term.print([('❯ ', 'green'), 'npm test'])`. `term.line_y(term.row)` is where the next line stands, x starts at 22
 
 | Pieces | |
 |---|---|
