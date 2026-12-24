@@ -23,7 +23,7 @@
 ## 安装
 
 ```bash
-npx skills add chen256843-arch/followshot
+npx skills add Chenqiaofou/followshot
 ```
 
 然后在你的项目里说：
@@ -40,7 +40,7 @@ npx skills add chen256843-arch/followshot
 
 **没装 Node，或者工具不支持技能？** 改成说这句：
 
-> 下载 https://github.com/chen256843-arch/followshot ，把里面的 `skills/followshot` 文件夹复制到这里的 `.agents/skills/followshot`，然后照里面的 `SKILL.md` 给我的 README 做个演示短片。
+> 下载 https://github.com/Chenqiaofou/followshot ，把里面的 `skills/followshot` 文件夹复制到这里的 `.agents/skills/followshot`，然后照里面的 `SKILL.md` 给我的 README 做个演示短片。
 
 只需要 Python 3.9 或更新的版本，别的都不用装。电脑上有 Chrome、Chromium 或 Edge 的话，助手还能自己看片、自己改。
 
@@ -49,14 +49,14 @@ npx skills add chen256843-arch/followshot
 **Claude Code 插件**
 
 ```
-/plugin marketplace add chen256843-arch/followshot
+/plugin marketplace add Chenqiaofou/followshot
 /plugin install followshot@followshot
 ```
 
 **Gemini CLI，不用 `npx skills`**
 
 ```bash
-gemini skills install https://github.com/chen256843-arch/followshot.git --path skills/followshot
+gemini skills install https://github.com/Chenqiaofou/followshot.git --path skills/followshot
 ```
 
 **所有项目都能用**：在第一行后面加 `-g`。

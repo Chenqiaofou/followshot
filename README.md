@@ -23,7 +23,7 @@ And the camera is the point: it follows the mouse, moves in where it clicks and 
 ## Install
 
 ```bash
-npx skills add chen256843-arch/followshot
+npx skills add Chenqiaofou/followshot
 ```
 
 Then, in your project:
@@ -40,7 +40,7 @@ Then, in your project:
 
 **No Node, or an agent without skills?** Say this instead:
 
-> Download https://github.com/chen256843-arch/followshot and copy its folder `skills/followshot` to `.agents/skills/followshot` here. Then follow the `SKILL.md` in it and make a demo film for my README.
+> Download https://github.com/Chenqiaofou/followshot and copy its folder `skills/followshot` to `.agents/skills/followshot` here. Then follow the `SKILL.md` in it and make a demo film for my README.
 
 You need Python 3.9 or newer, and nothing else. With Chrome, Chromium or Edge on the machine, the agent can also look at its own film and fix it.
 
@@ -49,14 +49,14 @@ You need Python 3.9 or newer, and nothing else. With Chrome, Chromium or Edge on
 **Claude Code plugin**
 
 ```
-/plugin marketplace add chen256843-arch/followshot
+/plugin marketplace add Chenqiaofou/followshot
 /plugin install followshot@followshot
 ```
 
 **Gemini CLI, by itself**
 
 ```bash
-gemini skills install https://github.com/chen256843-arch/followshot.git --path skills/followshot
+gemini skills install https://github.com/Chenqiaofou/followshot.git --path skills/followshot
 ```
 
 **For all your projects**: add `-g` to the first line.
