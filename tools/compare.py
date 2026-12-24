@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/followshot/scripts'))
-from check import find_browser
+from check import always_moving, find_browser
 
 COLS, ROWS, FPS = 3, 4, 30
 FFMPEG = os.environ.get('FFMPEG') or shutil.which('ffmpeg')
@@ -29,7 +29,7 @@ for(const a of r.getAnimations()){a.pause();a.currentTime=t*1000}}</script>'''
 
 def frames(svg, out, scale=2):
     """Draw every frame into out/00001.png and so on."""
-    text = svg.read_text(encoding='utf-8')
+    text = always_moving(svg.read_text(encoding='utf-8'))
     w, h = map(int, re.search(r'viewBox="0 0 (\d+) (\d+)"', text).groups())
     seconds = float(re.search(r'data-seconds="([\d.]+)"', text)[1])
     total, per = round(seconds * FPS), COLS * ROWS
