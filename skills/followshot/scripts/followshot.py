@@ -11,6 +11,10 @@
     f.wait(1.5)
     f.save("docs/demo")                                  # docs/demo-light.svg, docs/demo-dark.svg
 
+Run it, from any folder and with nothing to set up (on Windows: python instead of python3):
+
+    python3 path/to/followshot.py docs/film.py
+
 Three rules explain everything:
   1. Every drawing method starts with x, y, inside the thing you call it on, and returns that new thing.
   2. show(), hide(), to() and look() start NOW and take no time. Only the hand, typing and wait() move the clock.
@@ -18,12 +22,61 @@ Three rules explain everything:
 
 Python 3.9+, standard library only. MIT licence.
 """
+import sys
+
+if sys.version_info < (3, 9): sys.exit('followshot needs Python 3.9 or newer, and this is %d.%d. Try python3.12 or another newer one, or ask the user.' % sys.version_info[:2])
+
 import math
 import re
 from collections import Counter
 from pathlib import Path
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
+
+SAVED, DRY, RUNNER = [], False, False  # what the script saved; only listen, write nothing; followshot.py runs the script
+
+
+class Mistake(ValueError):
+    """The script asks for something that does not exist. The message says what does."""
+
+
+class NoSuchName(Mistake, AttributeError):
+    def __init__(self, thing, name): super().__init__(name); self.thing, self.name = thing, name
+    def __str__(self): return f'There is no "{self.name}".{guess(self.name, names(self.thing))}'
+
+
+# What people call things elsewhere
+ALSO = dict(sleep='wait', pause='wait', delay='wait', scene='page', step='page', title='page', caption='page', move_to='point', hover='point', move='to', press='click', mouse='point', write='type', fill='type',
+            type_text='type', input='field', textbox='field', search='field', zoom='look', pan='look', camera='look', focus='look', switch='toggle', checkbox='toggle', dropdown='menu', modal='card', panel='card', box='rect',
+            rectangle='rect', toast='notice', notification='notice', badge='tag', pill='tag', chip='tag', label='text', message='bubble', chat='bubble', appear='show', fade_in='show', disappear='hide', fade_out='hide', remove='hide',
+            animate='to', set='say', set_text='say', change='say', group='add', svg_path='path', export='save', render='save', write_svg='save', graph='chart', loader='spinner', loading='spinner', image='icon', house='home', cog='gear',
+            settings='gear', delete='trash', email='mail', person='user', tick='check', close='x', add='plus', magnifier='search', picture='image', document='file', magic='sparkle')
+
+
+def names(thing):
+    """Everything people may call on it."""
+    return sorted(n for n in set(dir(type(thing))) | set(vars(thing)) if n[0] != '_' and callable(getattr(thing, n, None)))
+
+
+def guess(word, choices, form='{}'):
+    """' Did you mean click?' or nothing."""
+    from difflib import get_close_matches
+    word, choices = str(word), [str(c) for c in choices]
+    near = [ALSO[word.lower()]] if ALSO.get(word.lower()) in choices else get_close_matches(word.lower(), choices, 2, .6)
+    return f' Did you mean {" or ".join(form.format(n) for n in near)}?' if near else ''
+
+
+def pick(what, word, choices):
+    """The message for a word that is not on the list. A long list is only shown when there is no good guess."""
+    near = guess(word, choices)
+    return Mistake(f'{what}.{near}' if near and len(choices) > 12 else f'{what}.{near} Choose from: {", ".join(choices)}')
+
+
+def script_line():
+    """Where in the film script we are: (file, line)."""
+    at = sys._getframe(1)
+    while at and at.f_code.co_filename == script_line.__code__.co_filename: at = at.f_back
+    return (at.f_code.co_filename, at.f_lineno) if at else ('', 0)
 
 FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans',Helvetica,Arial,sans-serif"
 MONO = "'SF Mono',SFMono-Regular,ui-monospace,Menlo,Consolas,'DejaVu Sans Mono',monospace"
@@ -154,6 +207,18 @@ class Thing:
     def __init__(self, film, parent, x=0, y=0, w=0, h=0):
         self.film, self.parent, self.x, self.y, self.w, self.h = film, parent, x, y, w, h
         self.parts, self.events, self.first, self.origin, self.clip, self.fits, self.idle = [], [], {}, (w / 2, h / 2), None, False, None
+        self.drawn = script_line()
+
+    def __getattr__(self, name):
+        if name[:2] == '__': raise AttributeError(name)
+        raise NoSuchName(self, name)
+
+    def _label(self):
+        """The first words on it, or ''."""
+        for t in [self] + [p for p in reversed(self.parts) if isinstance(p, Thing)]:
+            said = t.__dict__.get('plain') or (t is not self and t._label())
+            if said: return said
+        return ''
 
     # -- orders: they start now and take no time -------------------------------------
 
@@ -171,7 +236,7 @@ class Thing:
         """Appear. how: fade, pop (menus, bubbles), rise (cards), slide (notifications, from the right), draw (lines), grow (bars), wipe (from the left)."""
         if not any(e[2] == 'o' for e in self.events): self.first['o'] = 0
         slow = dict(fade=.25, pop=.38, rise=.45, slide=.5, draw=.9, grow=.55, wipe=.5)
-        if how not in slow: raise ValueError(f'show("{how}"): choose from {", ".join(slow)}')
+        if how not in slow: raise pick(f'show("{how}") is not one of the ways to appear', how, slow)
         time = time or slow[how]
         start = {'pop': ('s', .86), 'rise': ('dy', 18), 'slide': ('dx', 70), 'draw': ('d', 0), 'grow': ('sy', 0), 'wipe': ('sx', 0)}.get(how)
         if start:
@@ -189,13 +254,15 @@ class Thing:
     def to(self, delay=0, time=.45, how='smooth', **props):
         """Change slowly to: dx, dy (offset from where it was drawn), scale, wide, tall (stretch), turn (degrees), opacity, draw (0 to 1)."""
         for name, value in props.items():
-            if name not in NAMES: raise ValueError(f'to({name}=): choose from {", ".join(NAMES)}')
+            if name not in NAMES: raise pick(f'to() cannot change "{name}"', name, NAMES)
             self._go(NAMES[name], value, delay, time, how)
         return self
 
     def start(self, **props):
         """How it looks when the film starts, if that is different from how it was drawn. Same names as to()."""
-        for name, value in props.items(): self.first[NAMES[name]] = value
+        for name, value in props.items():
+            if name not in NAMES: raise pick(f'start() cannot set "{name}"', name, NAMES)
+            self.first[NAMES[name]] = value
         return self
 
     def pivot(self, x, y):
@@ -205,6 +272,7 @@ class Thing:
 
     def loop(self, how, period=1.2):
         """Keep moving all the time. how: spin, blink, breathe, sway, bob."""
+        if how not in (ways := ('spin', 'blink', 'breathe', 'sway', 'bob')): raise pick(f'loop("{how}") is not one of the ways to keep moving', how, ways)
         self.idle = (how, period)
         return self
 
@@ -269,7 +337,7 @@ class Thing:
         return t
 
     def icon(self, x, y, name, size=18, color='sub', fill='none', thick=1.4):
-        if name not in ICONS: raise ValueError(f'no icon "{name}". There are: {", ".join(sorted(ICONS))}')
+        if name not in ICONS: raise pick(f'There is no icon "{name}"', name, sorted(ICONS))
         c = self.film.color
         return self.add(x, y, size, size, f'<path transform="scale({num(size / 16, 3)})" d="{ICONS[name]}" fill="{c(fill)}" stroke="{c(color)}" stroke-width="{thick}" stroke-linecap="round" stroke-linejoin="round"/>')
 
@@ -543,7 +611,7 @@ class Thing:
             """s: text, or a list of (text, colour): green, red, amber, blue, dim, ink."""
             t.row += skip
             pieces = [(p, 'term-ink') if isinstance(p, str) else (p[0], 'term-' + p[1]) for p in ([s] if isinstance(s, str) else s)]
-            if t.line_y(t.row) > h - 10: self.film.warn(f'terminal line "{"".join(p[0] for p in pieces)[:30]}" is below the window: make it taller')
+            if t.line_y(t.row) > h - 10: self.film.warn(f'terminal line "{"".join(p[0] for p in pieces)[:30]}" is below the window: make the terminal {t.line_y(t.row) - h + 24:.0f} higher')
             line = t.text(t.left, t.line_y(t.row), pieces, size, 'term-ink', mono=True)
             t.row += 1
             return line.show(how, delay, .12 if how == 'fade' else None)
@@ -667,6 +735,7 @@ class Film(Thing):
         self.now = 0.
         self.stage = (0, 116, self.W, self.H - 116 - 42) if layout == 'top' else (int(self.W * .4), 0, self.W - int(self.W * .4), self.H)
         self.pages, self.beats, self.clicks, self.rings, self.away = [], [], [], [], []
+        self.acts = []  # what happens, for the checker: (second, what, words on it, line in the script)
         self.camera = self.hand = self.eyes = None
         self.css, self.count_css, self.clips, self.idles, self.warnings, self.done = [], 0, {}, set(), [], None
 
@@ -674,11 +743,16 @@ class Film(Thing):
         """The code for a named colour, for use in your own SVG: ink, sub, faint, line, hover, panel, side, bg, accent, soft, on, green, red, amber, white, black."""
         if isinstance(name, tuple): return f'\x01{name[0]}|{name[1]}\x02'
         if name in ('none', 'currentColor') or name[:1] == '#' or name.startswith('url('): return name
-        if name not in self.palettes['light']: raise ValueError(f'no colour "{name}". Use #RRGGBB, (light, dark), or: {", ".join(k for k in self.palettes["light"] if k != "shadow")}')
+        if name not in self.palettes['light']: raise pick(f'There is no colour "{name}". Use "#RRGGBB", (light, dark), or a name', name, [k for k in self.palettes['light'] if k != 'shadow'])
         return f'\x01{name}\x02'
 
-    def warn(self, s):
+    def warn(self, s, line=None):
+        line = (line or script_line())[1]
+        s += f' (line {line})' if line else ''
         if s not in self.warnings: self.warnings.append(s)
+
+    def _act(self, what, target=None, said=None):
+        self.acts.append((self.now, what, said or (target._label() if isinstance(target, Thing) else ''), script_line()))
 
     # -- the clock -----------------------------------------------------------------------
 
@@ -693,7 +767,7 @@ class Film(Thing):
         In the side layout, \\n says where the line breaks."""
         self._begin()
         if self.layout == 'top': words = words.replace('\n', ' ')
-        self.pages.append((self.now, words))
+        self.pages.append((self.now, words, script_line()))
         self.beats.append(round(self.now + .7, 2))
         return self
 
@@ -703,7 +777,7 @@ class Film(Thing):
         """The world is drawn: find its size and set the first shot."""
         if self.camera: return
         boxes = [p.place(0) for p in self.parts if isinstance(p, Thing) and p.w]
-        if not boxes: raise ValueError('Draw something before the first page: film.browser(0, 0, 760, 440, ...)')
+        if not boxes: raise Mistake('Nothing is drawn yet. Draw the opening picture before the first page: win = f.browser(0, 0, 760, 420, "example.app")')
         x, y = min(b[0] for b in boxes), min(b[1] for b in boxes)
         self.world = (x, y, max(b[0] + b[2] for b in boxes) - x, max(b[1] + b[3] for b in boxes) - y)
         sx, sy, sw, sh = self.stage
@@ -718,8 +792,10 @@ class Film(Thing):
     def _box(self, target):
         if isinstance(target, Thing):
             box = target.place()
-            if not target.w: raise ValueError('That thing has no size, so the camera cannot find it. Give it w and h.')
+            if not target.w: raise Mistake('That thing has no size, so the mouse and the camera cannot find it. Give it w and h: add(x, y, w, h)')
             return box
+        if not isinstance(target, (tuple, list)) or len(target) not in (2, 4) or not all(isinstance(n, (int, float)) for n in target):
+            raise Mistake(f'{target!r} is not something on the stage. Keep what the drawing method returns, save = win.button(20, 60, "Save"), and use that: f.click(save). A box (x, y, w, h) works too')
         return target if len(target) == 4 else (target[0], target[1], 0, 0)
 
     def look(self, target, zoom=None, time=None):
@@ -730,6 +806,7 @@ class Film(Thing):
         if len(self.camera.shots) > before:
             a, b, x, y, _ = self.camera.shots[-1]
             self.eyes.moves.append((a, b, x, y, True))
+        self._act('look', target)
         return self
 
     def _shoot(self, target, zoom=None, time=None):
@@ -803,6 +880,7 @@ class Film(Thing):
         """Go there and click. see: what the camera should frame, such as the card around a button."""
         self.point(target, at, see, zoom, still)
         self.now = round(self.now + .06, 3)
+        self._act('click', target)
         self.clicks.append((self.now, .06)); self.rings.append(self.now)
         if press and isinstance(target, Thing):
             target.to(scale=.955, time=.07); target.to(scale=1, delay=.08, time=.2)
@@ -815,8 +893,10 @@ class Film(Thing):
     def slide(self, slider, value, time=.9, see=None, zoom=None):
         """Drag a slider. To move other things together with it:  with film.slide(volume, .2) as together: together(wave, tall=.3)"""
         self._begin()
+        if 'knob' not in vars(slider): raise Mistake('f.slide() needs a slider: volume = win.slider(20, 80, 200, .5), then f.slide(volume, .8)')
         run = slider.w - 22
         self.point(slider, ((11 + run * slider.amount) / slider.w, .5), see, zoom)
+        self._act('slide', slider)
         return self._pull(run * (value - slider.amount) * slider._size(), 0, time, lambda: (slider.knob.to(dx=run * value, time=time, how='sine'), slider.fill.to(wide=max(.001, value), time=time, how='sine'), setattr(slider, 'amount', value)))
 
     def drag(self, thing, dx, dy, time=.9, see=None, zoom=None, at=(.5, .5), lift=True):
@@ -827,6 +907,7 @@ class Film(Thing):
             if lift: thing.to(scale=1.04, time=.16); thing.to(scale=1, delay=time - .02, time=.18)
             thing.to(dx=was[0] + dx, dy=was[1] + dy, time=time, how='sine')
         size = thing._size()
+        self._act('drag', thing)
         return self._pull(dx * size, dy * size, time, go)
 
     def _pull(self, dx, dy, time, go):
@@ -845,6 +926,8 @@ class Film(Thing):
     def type(self, where, words, speed=.055, see=None, zoom=None, look=True, color=None, prompt=None):
         """Type into a field or a terminal, letter by letter. The mouse steps aside. Returns the text."""
         self._begin()
+        if not {'ink_x', 'line_y'} & set(vars(where)): raise Mistake('f.type() needs a field: box = win.field(20, 60, 300, "Search"), then f.type(box, "words"). For a terminal use f.run(term, "command")')
+        self._act('run' if prompt else 'type', said=words)
         size, mono, term = where.size, where.mono, prompt is not None
         x, y = (where.left, where.line_y(where.row)) if term else (where.ink_x, where.ink_y)
         ink = color or ('term-ink' if term else 'ink')
@@ -853,7 +936,7 @@ class Film(Thing):
             x += width(prompt + ' ', size, mono=True)
         w = width(words, size, mono=mono)
         limit = where.w - x - 10
-        if w > limit: self.warn(f'"{words[:34]}" is {w - limit:.0f}px too long for its box')
+        if w > limit: self.warn(f'"{words[:34]}" is {w - limit:.0f}px too long for its box: make the box {w - limit:.0f} wider or type less')
         if look:
             px, py, *_ = where.place()
             self._shoot(see if see is not None else (px + (0 if term else x) , py + y - size * 3, min(where.w, max(w + 60, 300)), size * 6), zoom)
@@ -886,6 +969,7 @@ class Film(Thing):
     def run(self, term, command, **how):
         """Type a command in a terminal and press return."""
         self._begin()
+        if 'line_y' not in vars(term): raise Mistake('f.run() needs a terminal: term = f.terminal(0, 0, 620, 360), then f.run(term, "command")')
         if term.row == 0: term.ready.hide(time=.05)
         line = self.type(term, command, prompt=term.prompt, **how)
         line.caret.hide(time=.05)
@@ -1000,17 +1084,17 @@ class Film(Thing):
                 words = self.pages[n - 1][1]
                 if top:
                     size = min(40, 40 * (W - 100) / max(1, width(words, 40, 700)))
-                    if size < 30: self.warn(f'page "{words}" is too long: say it in fewer words')
+                    if size < 30: self.warn(f'page {n}, "{words}", is too long: say it in five words or so', self.pages[n - 1][2])
                     g.text(W / 2, 76, words, size, weight=700, align='center')
                 else:
                     lines, room = wrap(words, self.stage[0] - 74, 44, 700), self.stage[0] - 74
                     while room > 60 and len(wrap(words, room - 6, 44, 700)) == len(lines) and max(width(l, 44, 700) for l in wrap(words, room - 6, 44, 700)) <= room: room -= 6
                     lines = wrap(words, room, 44, 700)  # lines of about the same length, no lonely last word
-                    if len(lines) > 4: self.warn(f'page "{words}" is too long: say it in fewer words')
+                    if len(lines) > 4: self.warn(f'page {n}, "{words}", is too long: say it in five words or so', self.pages[n - 1][2])
                     g.text(56, H / 2 - (len(lines) - 1) * 25.5 + 10, '\n'.join(lines), 44, weight=700, limit=999, leading=1.16)
                 stay = b - a
-                if stay < 1.5: self.warn(f'page "{words}" is only up for {stay:.1f}s: add a film.wait()')
-                elif stay > 7: self.warn(f'page "{words}" is up for {stay:.1f}s: cut something, or split it')
+                if stay < 1.5: self.warn(f'page {n}, "{words}", is only up for {stay:.1f} s: end it with f.wait({max(1, 2.5 - stay):.1f})', self.pages[n - 1][2])
+                elif stay > 7: self.warn(f'page {n}, "{words}", is up for {stay:.1f} s: cut something, or make it two pages', self.pages[n - 1][2])
             up, down, flat = 'transform:translateY(-20px);opacity:0', 'transform:translateY(20px);opacity:0', 'transform:none;opacity:1'
             if n == 0: frames = [(0, flat, None), (b - .3, flat, 'smooth'), (b, up, None), (end + .3, up, 'linear'), (end + .32, down, 'out'), (end + .85, flat, None), (T, flat, None)]
             else: frames = [(0, down, None), (a, down, 'out'), (a + .5, flat, None), (b - .3, flat, 'smooth'), (b, up, None), (T, up, None)]
@@ -1037,7 +1121,7 @@ class Film(Thing):
             left = W / 2 - (w + (s + 14 if s else 0)) / 2
             if s: mark(left, 24, s)
             g.text(left + (s + 14 if s else 0) + w / 2, 61, self.name, 42, weight=700, align='center')
-            if width(self.tagline, 18) > W - 60: self.warn('the tagline is too long for one line')
+            if width(self.tagline, 18) > W - 60: self.warn('the tagline is too long for one line: shorten it', self.drawn)
             g.text(W / 2, 97, self.tagline, 18, 'sub', align='center')
         else:
             lines = wrap(self.tagline, self.stage[0] - 90, 19)
@@ -1133,22 +1217,19 @@ class Film(Thing):
         return out + f'<g class="{self._track(mouse)}">{inner}</g>'
 
     def save(self, path, still=None, alt=None):
-        """Write path-light.svg and path-dark.svg, and print what to paste into the README."""
+        """Write path-light.svg and path-dark.svg."""
         path = Path(path)
+        files = {theme: path.with_name(f'{path.name}-{theme}.svg') for theme in ('light', 'dark')}
+        svgs = {theme: self.svg(theme, still) for theme in files}
+        if self.done > 32: self.warn(f'{self.done:.0f} seconds is long for a README: aim for 15 to 28', self.drawn)
+        if not 2 <= len(self.pages) <= 6: self.warn(f'{len(self.pages)} pages: 3 to 5 works best', self.drawn)
+        SAVED.append(dict(film=self, files=files, svgs=svgs, alt=alt, kb=round(max(len(t.encode()) for t in svgs.values()) / 1024)))
+        if DRY: return self
         path.parent.mkdir(parents=True, exist_ok=True)
-        size = 0
-        link = path.resolve().relative_to(Path.cwd()).as_posix() if Path.cwd() in path.resolve().parents else path.as_posix()
-        for theme in ('light', 'dark'):
-            svg = self.svg(theme, still)
-            file = path.with_name(f'{path.name}-{theme}.svg')
-            file.write_text(svg, encoding='utf-8')
-            size = max(size, len(svg.encode()))
-        if self.done > 32: self.warn(f'{self.done:.0f} seconds is long for a README: aim for 15 to 28')
-        if not 2 <= len(self.pages) <= 6: self.warn(f'{len(self.pages)} pages: 3 to 5 works best')
-        print(f'{link}-light.svg and -dark.svg   {size / 1024:.0f} KB each, {self.done:.1f} s, {len(self.pages)} pages')
-        for w in self.warnings: print('  ! ' + w)
-        said = alt or f'{self.name}: {self.tagline}'
-        print(f'\n<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="{link}-dark.svg"><img src="{link}-light.svg" width="{self.W}" alt="{esc(said)}"></picture></p>')
+        for theme, file in files.items(): file.write_text(svgs[theme], encoding='utf-8')
+        if not RUNNER:
+            import hints
+            hints.drawn(SAVED[-1:], sys.argv[0])
         return self
 
 
@@ -1170,3 +1251,36 @@ class Span(tuple):
         return lambda thing, **props: thing.to(time=self[1] - self[0], how='sine', **props)
 
     def __exit__(self, *_): self.film.now = max(self[1], self.film.now)
+
+
+def plain_output():
+    """A Windows console may not know every letter. Write &#21608; then, which HTML understands, instead of stopping."""
+    if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(errors='xmlcharrefreplace')
+
+
+def play(script, dry=False):
+    """Run a film script, wherever it is, and return what it saved. dry: write no files."""
+    import runpy
+    script, here = Path(script), str(Path(__file__).resolve().parent)
+    before = sys.path[:], sys.argv[:]
+    sys.path.insert(0, here)
+    import followshot  # this file comes first, even if the script has the same name
+    import hints  # noqa: F401
+    followshot.SAVED.clear()
+    followshot.DRY, followshot.RUNNER = dry, True
+    sys.path[0], sys.argv = str(script.resolve().parent), [str(script)]
+    try: runpy.run_path(str(script), run_name='__main__')
+    except SystemExit as e:
+        if e.code not in (None, 0): raise
+    finally: (sys.path[:], sys.argv[:]), followshot.DRY, followshot.RUNNER = before, False, False
+    return list(followshot.SAVED)
+
+
+def main(argv):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import hints
+    sys.path.pop(0)
+    return hints.run(argv, play)
+
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
