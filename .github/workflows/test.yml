@@ -1,0 +1,35 @@
+name: test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        python: ["3.9", "3.x"]
+        exclude:
+          - { os: macos-latest, python: "3.9" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover tests
+      - name: The commands from SKILL.md, in PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          python "skills/followshot/scripts/followshot.py" --project .
+          python "skills/followshot/scripts/followshot.py" skills/followshot/assets/example.py
+          python "skills/followshot/scripts/check.py" skills/followshot/assets/demo-light.svg --script skills/followshot/assets/example.py
+      - name: The commands from SKILL.md, in cmd
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          python "skills/followshot/scripts/followshot.py" --project .
+          python "skills/followshot/scripts/followshot.py" skills/followshot/assets/example.py
+          python "skills/followshot/scripts/check.py" "skills/followshot/assets/*.svg" --words --script skills/followshot/assets/example.py
