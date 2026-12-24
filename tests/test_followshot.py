@@ -1,7 +1,9 @@
 """python3 -m unittest discover tests        The picture tests need Chrome, Chromium or Edge and are skipped without it."""
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,8 @@ SKILL = ROOT / 'skills/followshot'
 sys.path.insert(0, str(SKILL / 'scripts'))
 import check
 import followshot
+import hints
+import project
 from followshot import EASE, ICONS, Film, ease, num, width, wrap
 
 
@@ -140,7 +144,7 @@ class Words(unittest.TestCase):
         f, win = small()
         f.page('This sentence is far too long to be read while something else is moving'); f.wait(2)
         f.svg()
-        self.assertTrue(any('fewer words' in w for w in f.warnings))
+        self.assertTrue(any('page 1' in w and 'is too long' in w and '(line ' in w for w in f.warnings))
 
 
 class Numbers(unittest.TestCase):
@@ -168,17 +172,192 @@ class File(unittest.TestCase):
 
     def test_the_checker_sees_what_is_wrong(self):
         bad = '<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><style>@import "a.css";@keyframes a{}</style><script/><image href="https://example.com/a.png"/><foreignObject/></svg>'
-        found = ' '.join(check.check_source(bad)[0])
+        found = ' '.join(p['what'] for p in check.check_source(bad)[0])
         for word in ('script', 'onload', '@import', 'href', 'foreignObject', 'viewBox', 'aria-label', 'prefers-reduced-motion'): self.assertIn(word, found)
-        self.assertIn('not valid', check.check_source('<svg>')[0][0])
+        self.assertIn('not valid', check.check_source('<svg>')[0][0]['what'])
 
     def test_the_example_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'film.py').write_text((SKILL / 'assets/example.py').read_text(encoding='utf-8'), encoding='utf-8')
-            out = subprocess.run([sys.executable, 'film.py'], cwd=tmp, env=dict(PYTHONPATH=str(SKILL / 'scripts'), PYTHONIOENCODING='utf-8'), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            out = subprocess.run([sys.executable, 'film.py'], cwd=tmp, env=dict(os.environ, PYTHONPATH=str(SKILL / 'scripts'), PYTHONIOENCODING='utf-8'), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             self.assertEqual(out.returncode, 0, out.stdout.decode())
             self.assertTrue((Path(tmp) / 'demo-dark.svg').exists())
             self.assertNotIn(b'  ! ', out.stdout)
+
+
+class AnyAgent(unittest.TestCase):
+    """What an agent runs, in a fresh project, with nothing set up."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve() / 'my project'
+        self.skill = self.home / '.agents/skills/followshot'
+        shutil.copytree(SKILL, self.skill, ignore=shutil.ignore_patterns('__pycache__'))
+        (self.home / 'docs').mkdir()
+        shutil.copy(SKILL / 'assets/example.py', self.home / 'docs/film.py')
+
+    def run_it(self, script, *words, **env):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+        return subprocess.run([sys.executable, str(self.skill / 'scripts' / script), *words], cwd=self.home, env=dict(clean, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def test_a_script_finds_the_engine_by_itself(self):
+        out = self.run_it('followshot.py', 'docs/film.py')
+        self.assertEqual(out.returncode, 0, out.stdout.decode())
+        self.assertTrue((self.home / 'docs/demo-dark.svg').exists())
+        lines = out.stdout.decode().splitlines()
+        self.assertEqual(lines[2], 'Suggested next step: check it')
+        self.assertTrue(lines[3].endswith('.agents/skills/followshot/scripts/check.py docs/demo-light.svg --script docs/film.py'), lines[3])
+        self.assertEqual(len(self.run_it('followshot.py', 'docs/film.py', '--quiet').stdout.splitlines()), 1)
+
+    def test_the_name_of_the_script_does_not_matter(self):
+        for name in ('followshot.py', 'check.py'):
+            shutil.copy(SKILL / 'assets/example.py', self.home / 'docs' / name)
+            self.assertEqual(self.run_it('followshot.py', f'docs/{name}').returncode, 0, name)
+
+    def test_a_script_can_use_its_neighbours(self):
+        (self.home / 'docs/check.py').write_text("NAME = 'Neighbour'\n", encoding='utf-8')
+        (self.home / 'docs/two.py').write_text("import sys, check\nfrom followshot import Film\nprint(check.NAME, __name__, len(sys.argv))\n", encoding='utf-8')
+        self.assertEqual(self.run_it('followshot.py', 'docs/two.py', '--quiet').stdout.split(), [b'Neighbour', b'__main__', b'1'])
+
+    def test_wrong_names_are_explained(self):
+        out = self.run_it('followshot.py', 'docs/nothing.py')
+        self.assertEqual((out.returncode, out.stdout.count(b'\n')), (2, 1))
+        self.assertIn(b'There is no script', out.stdout)
+        self.assertIn(b'Did you mean docs/film.py', self.run_it('followshot.py', 'docs/fim.py').stdout)
+        self.assertEqual(self.run_it('followshot.py').returncode, 2)
+        self.assertIn(b'There is no film', self.run_it('check.py', 'docs/*.svg').stdout)
+        self.assertIn(b'Draw the film first', self.run_it('check.py', 'docs/film.py').stdout)
+        self.assertIn(b'is a finished film', self.run_it('followshot.py', 'docs/demo-light.svg').stdout)
+
+    def test_a_console_that_knows_no_chinese(self):
+        (self.home / 'docs/zh.py').write_text("from followshot import Film\nf = Film('\u7247\u5b50', '\u4e00\u53e5\u8bdd', lang='zh')\nw = f.window(0, 0, 700, 380)\nf.page('\u4e00')\nf.click(w.button(9, 60, '\u597d'))\nf.save('docs/zh')\n", encoding='utf-8')
+        out = self.run_it('followshot.py', 'docs/zh.py', PYTHONIOENCODING='cp1252')
+        self.assertEqual(out.returncode, 0, out.stdout)
+        out = self.run_it('check.py', 'docs/zh-light.svg', '--script', 'docs/zh.py', PYTHONIOENCODING='cp1252', CHROME=sys.executable)
+        self.assertIn(b'alt="&#29255;&#23376;', out.stdout)
+
+    def test_a_browser_that_cannot_start_is_not_a_pass(self):
+        self.run_it('followshot.py', 'docs/film.py')
+        out = self.run_it('check.py', 'docs/demo-light.svg', CHROME=sys.executable).stdout.decode()
+        self.assertTrue(out.startswith('NOT SEEN'), out)
+        self.assertIn('sandbox', out)
+        self.assertNotIn('open this picture', out)
+        self.assertIn('Say that you have not seen the film yourself', out)
+        self.assertEqual(self.run_it('check.py', 'docs/demo-light.svg', CHROME=sys.executable).returncode, 3)
+
+    def wrong(self, old, new):
+        """The example with one mistake in it: what followshot answers."""
+        text = (self.home / 'docs/film.py').read_text(encoding='utf-8')
+        self.assertIn(old, text)
+        (self.home / 'docs/bad.py').write_text(text.replace(old, new, 1), encoding='utf-8')
+        out = self.run_it('followshot.py', 'docs/bad.py')
+        self.assertEqual(out.returncode, 1)
+        return out.stdout.decode()
+
+    def test_a_mistake_gets_one_sentence_and_the_right_name(self):
+        for old, new, answer in (
+                ('f.click(save', 'f.clik(save', 'Did you mean click?'),
+                ('f.wait(', 'f.sleep(', 'Did you mean wait?'),
+                ('f.click(save, see', 'save.click(see', 'belongs to the film'),
+                ('see=(200', 'sea=(200', 'Did you mean see=?'),
+                ('f.click(save,', 'f.click("File it",', 'is not something on the stage'),
+                ('f.click(save,', 'f.click(sav,', 'Did you mean save?'),
+                ("'sparkle', size", "'sparkel', size", 'Did you mean sparkle?'),
+                ("show('rise')", "show('slidein')", 'Did you mean slide?'),
+                ('import Film', 'import Flim', 'from followshot import Film'),
+                ('f.type(field', 'f.type(win', 'f.type() needs a field')):
+            said = self.wrong(old, new)
+            self.assertIn(answer, said, new)
+            self.assertRegex(said, r'^docs/bad\.py, line \d+: ', new)
+            self.assertNotIn('Traceback', said, new)
+            self.assertLessEqual(len(said.splitlines()), 7, new)
+        self.assertIn('Python cannot read this line', self.wrong('f.wait(1.3)', 'f.wait(1.3'))
+
+    def test_a_bug_in_the_engine_is_not_hidden(self):
+        said = self.wrong('f.wait(1.3)', 'f.wait("a")')
+        self.assertIn('Traceback', said)
+        self.assertIn('TypeError', said)
+        self.assertRegex(said, r'docs/bad\.py, line \d+: f\.wait\("a"\)')
+
+    def test_a_film_that_is_older_than_its_script(self):
+        self.run_it('followshot.py', 'docs/film.py')
+        script = self.home / 'docs/film.py'
+        script.write_text(script.read_text(encoding='utf-8').replace('Write. Click. Filed.', 'Write. Filed.'), encoding='utf-8')
+        out = self.run_it('check.py', 'docs/demo-light.svg', '--script', 'docs/film.py', CHROME=sys.executable)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn(b'has changed since this film was drawn', out.stdout)
+        self.assertNotIn('Write. Filed.', (self.home / 'docs/demo-light.svg').read_text(encoding='utf-8'))  # checking writes nothing
+
+    def test_the_answers_for_programs(self):
+        drawn = json.loads(self.run_it('followshot.py', 'docs/film.py', '--json').stdout)
+        self.assertEqual((drawn['status'], drawn['films'][0]['light']), ('drawn', 'docs/demo-light.svg'))
+        seen = json.loads(self.run_it('check.py', 'docs/demo-light.svg', '--json', CHROME=sys.executable).stdout)
+        self.assertEqual((seen['status'], len(seen['readme'])), ('NOT SEEN', 1))
+        self.assertEqual(json.loads(self.run_it('followshot.py', '--project', '.', '--json').stdout)['status'], 'facts')
+
+    @unittest.skipUnless(check.find_browser(), 'no browser')
+    def test_the_printed_commands_work_as_they_are(self):
+        said = self.run_it('followshot.py', 'docs/film.py').stdout.decode()
+        out = subprocess.run(said.splitlines()[-1].strip(), shell=True, cwd=self.home, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        said = out.stdout.decode()
+        self.assertLessEqual(len(said.splitlines()), 12)
+        for part in ('the mouse clicks "File it"', '"eggs" is typed', 'srcset="docs/demo-dark.svg"', 'tell the user'): self.assertIn(part, said)
+
+
+    @unittest.skipUnless(check.find_browser(), 'no browser')
+    def test_the_answer_in_the_readme_is_a_real_one(self):
+        script = self.home / 'docs/film.py'
+        text = script.read_text(encoding='utf-8')
+        for right, wrong in ((", 500 ml milk'", ", 500 ml milk, a pinch of salt and some more butter for the pan'"), ('hit.tag(394, 28,', 'hit.tag(70, 14,')):
+            self.assertIn(right, text)
+            text = text.replace(right, wrong)
+        script.write_text(text, encoding='utf-8')
+        self.run_it('followshot.py', 'docs/film.py')
+        said = self.run_it('check.py', 'docs/demo-light.svg', '--script', 'docs/film.py').stdout.decode().replace('\r', '').strip()
+        said = '\n'.join('  python3 .agents/' + line.split('.agents/')[1] if '.agents/' in line else line for line in said.splitlines())  # another machine calls Python by another name
+        if os.environ.get('WRITE_README'):  # after a change to the output: WRITE_README=1 python3 -m unittest tests.test_followshot
+            for name in ('README.md', 'README.zh-CN.md'):
+                readme = (ROOT / name).read_text(encoding='utf-8')
+                (ROOT / name).write_text(re.sub(r'```\n(SAMPLE|PROBLEM  .*?)\n```', lambda m: f'```\n{said}\n```', readme, flags=re.S), encoding='utf-8')
+        for name in ('README.md', 'README.zh-CN.md'):
+            sample = re.search(r'```\n(PROBLEM  .*?)\n```', (ROOT / name).read_text(encoding='utf-8'), re.S)[1]
+            if sys.platform == 'darwin': self.assertEqual(sample, said)
+            else: self.assertEqual(re.sub(r'\d+', '0', sample), re.sub(r'\d+', '0', said))  # other fonts, other widths
+
+
+class Hints(unittest.TestCase):
+    def test_commands_for_every_shell(self):
+        self.assertEqual(hints.word('docs/film.py', False), 'docs/film.py')
+        self.assertEqual(hints.word('my docs/it\'s.py', False), """'my docs/it'"'"'s.py'""")
+        self.assertEqual(hints.word('C:/my docs/film.py', True), '"C:/my docs/film.py"')
+        self.assertEqual(hints.word('C:\\docs\\film.py', True), 'C:\\docs\\film.py')
+
+    def test_the_python_that_is_running(self):
+        nothing, launcher = (lambda n: None), (lambda n: 'C:/Windows/py.exe' if n == 'py' else None)
+        self.assertEqual(hints.python('C:/Program Files/Python/python.exe', True, nothing), '& "C:/Program Files/Python/python.exe"')
+        self.assertEqual(hints.python('C:/Program Files/Python/python.exe', True, launcher), 'py -%d.%d' % sys.version_info[:2])
+        self.assertEqual(hints.python('/opt/my python/python3', False, nothing), "'/opt/my python/python3'")
+        self.assertEqual(hints.python(sys.executable, False, lambda n: sys.executable), 'python3')
+
+    def test_words_from_a_project_are_a_quotation(self):
+        self.assertEqual(hints.quote('one\n  "two"'), '"one \'two\'"')
+        self.assertEqual(len(hints.quote('x' * 500)), 62)
+
+    def test_facts_and_where_they_stand(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(all(value is None for _, value, _ in project.facts(tmp)))
+            Path(tmp, 'README.md').write_text('<h1 align="center">Pico</h1>\n\n![shot](docs/a.png)\n\n<p>A tiny timer for the <b>menu bar</b>.</p>\n\n## Install\n', encoding='utf-8')
+            Path(tmp, 'README.zh-CN.md').write_text('# Pico\n\n\u83dc\u5355\u680f\u91cc\u7684\u5c0f\u8ba1\u65f6\u5668\n', encoding='utf-8')
+            for folder in ('docs', 'node_modules'): Path(tmp, folder).mkdir()
+            Path(tmp, 'docs/a.png').write_bytes(b'')
+            Path(tmp, 'node_modules/x.css').write_text('--accent: #FF0000', encoding='utf-8')
+            Path(tmp, 'a.css').write_text(':root{\n--grey: #888888;\n--accent: #E0703A}', encoding='utf-8')
+            self.assertEqual(project.facts(tmp), [
+                ('name', 'Pico', 'README.md:1'), ('in one line', 'A tiny timer for the menu bar.', 'README.md:5'),
+                ('README', 'Latin letters', 'README.md'), ('README', 'Chinese characters', 'README.zh-CN.md'),
+                ('screenshot?', 'docs/a.png', 'shown in the README'), ('colour', '#E0703A, called "--accent"', 'a.css:3')])
 
 
 class Skill(unittest.TestCase):
@@ -188,11 +367,22 @@ class Skill(unittest.TestCase):
         self.assertEqual(re.search(r'^name: (.*)$', head, re.M)[1], SKILL.name)
         self.assertLess(len(re.search(r'^description: (.*)$', head, re.M)[1]), 1024)
         for path in re.findall(r'SKILL/([\w./]+\.\w+)', text): self.assertTrue((SKILL / path).exists(), path)
+        self.assertEqual(re.search(r'version: "(.*)"', head)[1], followshot.__version__)
+
+    def test_the_skill_fits_every_agent(self):
+        text = (SKILL / 'SKILL.md').read_text(encoding='utf-8')
+        for name in ('Claude', 'Codex', 'Cursor', 'Gemini', 'PYTHONPATH', 'export '): self.assertNotIn(name, text)
+        for line in re.findall(r'```bash\n(.*?)```', text, re.S): self.assertRegex(line, r'^python3 "SKILL/scripts/\w+\.py" [\w./ -]+\n$')  # the same in PowerShell and cmd
 
     def test_the_plugin_files(self):
         plugin, market = (json.loads((ROOT / '.claude-plugin' / n).read_text()) for n in ('plugin.json', 'marketplace.json'))
         self.assertEqual(plugin['name'], market['plugins'][0]['name'])
         self.assertEqual(plugin['version'], followshot.__version__)
+
+    def test_the_sizes_in_the_readme_are_real(self):
+        sizes = [round(p.stat().st_size / 1024) for p in (ROOT / 'docs').rglob('*.svg')]
+        self.assertIn(f'{min(sizes)} to {max(sizes)} KB', (ROOT / 'README.md').read_text(encoding='utf-8'))
+        self.assertIn(f'{min(sizes)}\uff5e{max(sizes)} KB', (ROOT / 'README.zh-CN.md').read_text(encoding='utf-8'))
 
     def test_the_guide_knows_every_method_and_icon(self):
         guide = (SKILL / 'references/api.md').read_text(encoding='utf-8')
@@ -231,6 +421,18 @@ class Picture(unittest.TestCase):
         f, win = small()
         win.text(100, 200, 'first words', 20); win.card(60, 150, 300, 90).text(50, 52, 'second words', 20); f.page('One.'); f.wait(2)
         self.assertEqual(self.look(f)[0], 0, self.look(f)[1])
+
+    def test_words_for_readers_who_cannot_see(self):
+        f, win = small()
+        win.text(300, 200, 'left', 20); win.text(400, 200, 'right', 20); win.text(100, 200, 'buried', 20); win.card(60, 150, 200, 90)
+        f.page('One.'); f.wait(2)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'a.svg').write_text(f.svg(), encoding='utf-8')
+            said = io.StringIO()
+            with redirect_stdout(said): check.main([str(Path(tmp, 'a.svg')), '--no-sheet', '--words', '--at', '0'])
+        self.assertIn('the opening, 0 s, "Test A film for the tests.": "Window / left right"; new: "Window", "left", "right"; largest: "left", 8 px on a phone; no mouse', said.getvalue())
+        self.assertNotIn('buried', said.getvalue())
+        self.assertIn('Say that you have not seen the film yourself', said.getvalue())
 
     def test_a_loop_that_jumps(self):
         f, win = small()
