@@ -1,6 +1,6 @@
 """A film for a made-up notes app. Copy this into your project, change the words, the window and the clicks.
 
-    PYTHONPATH=path/to/followshot/scripts python3 docs/film.py
+    python3 path/to/followshot/scripts/followshot.py docs/film.py        (Windows: python instead of python3)
 """
 from pathlib import Path
 
