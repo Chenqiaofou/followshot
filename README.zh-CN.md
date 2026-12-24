@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/hero-zh-dark.svg"><img src="docs/hero-zh-light.svg" width="880" alt="followshot：跟 AI 助手说一句话，它挑好镜头，镜头跟着鼠标走过产品，放大看画面还是清楚"></picture></p>
 
-<p align="center"><b>给 README 用的产品短片。</b>一个 SVG 文件，在 GitHub 上自己播。<br><a href="README.md">English</a> · 中文</p>
+<p align="center"><b>我解决了 README 动图又糊又大的问题。</b>一个 SVG 文件，在 GitHub 上自己播，镜头跟着鼠标走。<br><a href="README.md">English</a> · 中文</p>
 
 跟 Claude Code、Codex、Cursor 或别的 AI 编程助手说一句话就行。它会读你的项目，挑出最值得演的三个功能，把界面画出来，再拍成短片：鼠标去点，镜头跟着走。上面这部就是这么做的。
 

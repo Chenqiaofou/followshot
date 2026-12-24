@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.svg"><img src="docs/hero-light.svg" width="880" alt="followshot: you ask your agent for a film, it picks the shots, the camera follows the mouse through the product, and the picture stays sharp when you zoom in"></picture></p>
 
-<p align="center"><b>Product films for your README.</b> One SVG that plays by itself on GitHub.<br>English · <a href="README.zh-CN.md">中文</a></p>
+<p align="center"><b>I fixed blurry, oversized README GIFs.</b> One self-playing SVG where the camera follows the mouse.<br>English · <a href="README.zh-CN.md">中文</a></p>
 
 Say one sentence to Claude Code, Codex, Cursor or another coding agent. It reads your project, picks the three features worth showing, draws the screens and films them. The mouse clicks, the camera follows. The film above was made this way.
 
