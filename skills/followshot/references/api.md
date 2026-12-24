@@ -26,7 +26,7 @@ Draw the opening picture first. Then `f.page(...)` starts the first page (the ti
 | `f.page('Drop it in.')` | the next sentence; what follows belongs to it |
 | `f.click(thing, see=, zoom=, at=(.5, .55), still=False)` | go there and click. `f.tap` is the same. `see`: what the camera frames, a thing or a box `(x, y, w, h)` in the world. Without it the camera goes to the thing, or stays if the thing is already well in the picture |
 | `f.point(thing, ...)` | go there, do not click |
-| `f.drag(thing, dx, dy, time=.9, see=)` | pick up and move |
+| `f.drag(thing, dx, dy, time=.9, see=)` | pick up and move, counted from where it is now |
 | `f.slide(slider, .8, time=.9, see=)` | drag a slider to a value from 0 to 1 |
 | `f.type(field, 'words', speed=.055, see=)` | type into a `field`. Returns the text (`.hide()`, `.caret.hide()`) |
 | `f.run(term, 'command', see=)` | type into a `terminal` and press return |
@@ -67,7 +67,7 @@ Windows: `browser(x, y, w, h, 'url')` content below y=48 · `window(x, y, w, h, 
 | Pieces | |
 |---|---|
 | `card(x, y, w, h, r=14)` | a panel with a shadow |
-| `button(x, y, 'Save', icon=None, look='solid', size=15)` | `solid`, `dark`, `soft`, `plain`. `.say('Saved', icon='check')` changes the word |
+| `button(x, y, 'Save', icon=None, look='solid', size=15)` | `solid`, `dark`, `soft`, `plain`. `.say('Saved', icon='check')` changes the word, not the width: give `w=` if the new one is longer |
 | `field(x, y, w, 'hint', h=40, icon=None)` | an input, for `f.type` |
 | `toggle(x, y, on=False)` | `.turn(True)` |
 | `slider(x, y, w, value)` | for `f.slide` |
