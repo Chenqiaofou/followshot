@@ -65,7 +65,37 @@ class Clock(unittest.TestCase):
         self.assertAlmostEqual(f.now, b, 2)
 
 
+class Camera(unittest.TestCase):
+    def test_a_box_stays_whole(self):
+        for layout, boxes in (('top', [(20, 40, 300, 150), (300, 200, 400, 180), (0, 0, 120, 200)]), ('side', [(10, 60, 260, 200), (100, 300, 180, 60)])):
+            f = Film('Test', 'A film for the tests.', layout=layout)
+            win = f.window(0, 0, 700, 380) if layout == 'top' else f.phone(0, 0)
+            f.page('One.')
+            for x, y, w, h in boxes:
+                f.click(win.rect(x + w - 12, y + h - 12, 10, 10), see=(x, y, w, h))  # the hand pulls the camera into a corner
+                f.wait(2)
+                arrived = f.camera.shots[-1][1]
+                for t in (arrived, (arrived + f.now) / 2, f.now):
+                    (left, top), (right, bottom) = f._screen(t, x, y), f._screen(t, x + w, y + h)
+                    sx, sy, sw, sh = f.stage
+                    self.assertGreater(left, sx - 3); self.assertGreater(top, sy + 5)  # the soft edge is 16 high, and hardly there in its last third
+                    self.assertLess(right, sx + sw + 3); self.assertLess(bottom, sy + sh - 5 if layout == 'top' else sy + sh + 3)
+
+    def test_the_mouse_does_not_cover_the_words(self):
+        f, win = small()
+        b = win.button(300, 180, 'Save'); f.page('One.'); f.click(b)
+        x, y, w, h = b.place()
+        self.assertGreater(f.hand.at(f.now)[1], y + h * .7)
+        f.click(b, at=(.5, .5))
+        self.assertAlmostEqual(f.hand.at(f.now)[1], y + h / 2, 3)
+
+
 class Things(unittest.TestCase):
+    def test_no_colour(self):
+        f, win = small()
+        win.path(10, 60, 'M0 0h9', None, 'ink')
+        self.assertIn('fill="none"', f.svg())
+
     def test_hidden_until_the_first_show(self):
         f, win = small()
         r = win.rect(10, 60, 90, 90)
@@ -243,6 +273,9 @@ class AnyAgent(unittest.TestCase):
         said = self.run_it('check.py', 'docs/zh-light.svg', '--script', 'docs/zh.py', '--words').stdout.decode('utf-8')
         self.assertIn(f'alt="{words}: ', html.unescape(said))
         if self.speaks: self.assertTrue(said.isascii(), said)
+        if self.speaks and check.find_browser():
+            page = re.search(r'\(UTF-8\): (.*)', said)[1]
+            self.assertIn('\u597d', Path(self.home, page).read_text(encoding='utf-8'))
 
     def test_the_command_works_under_a_name_that_is_not_ascii(self):
         """The skill in the home folder of somebody whose name the console cannot write."""
@@ -371,6 +404,14 @@ class Hints(unittest.TestCase):
         self.assertEqual(hints.quote('one\n  "two"'), '"one \'two\'"')
         self.assertEqual(len(hints.quote('x' * 500)), 62)
 
+    def test_only_what_the_action_changes_is_its_answer(self):
+        f, win = small()
+        b, far = win.button(300, 180, 'Go'), win.text(20, 340, 'always there')
+        f.page('One.'); f.click(b); win.text(300, 280, 'It works').show(delay=.2); win.text(300, 320, '\u2713').show(delay=.2); f.wait(1)
+        seen = {'always there': 40, 'It works': 20, '\u2713': 60}
+        self.assertEqual(hints.answer(f, f.now - 1, f.now, seen), ('"It works" appears', 'It works'))
+        self.assertEqual(hints.answer(f, f.now + 1, f.now + 2, seen), ('', None))
+
     def test_facts_and_where_they_stand(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(all(value is None for _, value, _ in project.facts(tmp)))
@@ -467,6 +508,21 @@ class Picture(unittest.TestCase):
         self.assertRegex(said.getvalue(), 'the opening, 0 s, "Test A film for the tests.": "Window / left right"; new: "Window", "left", "right"; largest: "left", \\d+ px on a phone; no mouse')  # each system has its own letters
         self.assertNotIn('buried', said.getvalue())
         self.assertIn('Say that you have not seen the film yourself', said.getvalue())
+
+    def test_the_advice_to_go_closer_helps(self):
+        for layout, spot in (('top', (640, 330)), ('side', (30, 520))):
+            def film(box=None):
+                f = Film('Test', 'A film for the tests.', layout=layout)
+                (f.window(0, 0, 780, 400) if layout == 'top' else f.phone(0, 0)).text(*spot, 'small words', 12)
+                f.page('One.')
+                if box: f.look(box)
+                f.wait(3)
+                return f
+            said = self.look(film())[1]
+            box = re.search(r'go closer: f\.look\(\(([-\d, ]+)\)\)', said)
+            self.assertTrue(box, said)
+            said = self.look(film(tuple(map(int, box[1].split(',')))))[1]
+            self.assertNotIn('go closer', said, layout)
 
     def test_a_loop_that_jumps(self):
         f, win = small()
