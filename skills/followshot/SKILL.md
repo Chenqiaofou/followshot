@@ -4,7 +4,7 @@ description: Make a short product film for a README as one self-playing SVG. The
 license: MIT
 compatibility: Python 3.9 or newer, standard library only. Chrome, Chromium or Edge for looking at the result.
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # followshot
