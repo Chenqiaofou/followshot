@@ -13,7 +13,7 @@ You are the director. You read the project, choose what to show, write a small P
 
 `SKILL` below means the folder this file is in. Write its full path instead.
 
-The commands are the same in bash, zsh, PowerShell and cmd. Run them from the project folder. **On Windows write `python` instead of `python3`** (or `py -3`, if that is what the machine has). Nothing needs to be installed, no variable needs to be set. If there is no Python 3.9 or newer, tell the user and stop: do not install it without asking.
+The commands are the same in bash, zsh, PowerShell and cmd. Run them from the project folder. **On Windows write `python` instead of `python3`** (or `py -3`, if that is what the machine has). Nothing needs to be installed, no variable needs to be set. On Windows, letters may be printed as `&#29255;`: copy them into the README as they are. If there is no Python 3.9 or newer, tell the user and stop: do not install it without asking.
 
 **Every command ends with a suggested next step**, with the paths filled in for this machine. Follow it. What the user says comes first.
 
