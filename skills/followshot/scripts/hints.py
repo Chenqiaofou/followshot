@@ -338,7 +338,7 @@ def run(argv, play):
     quiet, as_json = '--quiet' in flags, '--json' in flags
     if '--version' in flags: print(followshot.__version__); return 0
     if '--project' in flags:
-        import project
+        project = followshot.part('project')
         return project.main(rest[0] if rest else '.', quiet, as_json)
     unknown = [f for f in flags if f not in ('--quiet', '--json', '-h', '--help')]
     if unknown or len(rest) != 1 or {'-h', '--help'} & set(flags):

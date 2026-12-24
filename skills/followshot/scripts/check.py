@@ -29,7 +29,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import followshot
-import hints
+
+hints = followshot.part('hints')
 
 LIMIT_KB = 500
 
@@ -121,10 +122,12 @@ FILMS.forEach((f,n)=>{const out=[],small=[],moments=[];
  for(const t of f.at){const g=document.createElement('figure');document.getElementById('s').append(g);const r=mount(g,f.text,t);g.insertAdjacentHTML('beforeend',`<figcaption>${FILMS.length>1?f.name+' ':''}${t}s</figcaption>`);f.shots=(f.shots||[]).concat([[r,t]])}
  report.push({out,small,moments})});
 FILMS.forEach((f,n)=>{const {out,small,moments}=report[n];for(const [r,t] of f.shots){const {closer,...m}=look(r,t,out);moments.push(m);if(closer&&t>f.first&&t<f.last)small.push(closer)}
- // The loop: the last moment must look like the first.
+ // The loop: the last moment must look like the first. A picture that was put into the film may have loops of its own (its <style> is further inside).
+ // They never stop, so they have no seam: hold them still and look at the camera and the things.
  const r=mount(document.getElementById('l'),f.text,0),svg=r.querySelector('svg'),els=[...r.querySelectorAll('g,rect,circle,path,text')];
  const snap=()=>els.map(e=>{const b=e.getBoundingClientRect(),o=seen(e,svg);return[b.left,b.top,b.right,b.bottom,o,e.closest('.spin,.blink,.breathe,.sway,.bob')]});
- const a=snap();seek(r,f.seconds-.001);const b=snap();let jump=0,fade=0;
+ const own=[...svg.querySelectorAll(':scope>style')].flatMap(s=>[...s.textContent.matchAll(/@keyframes\s+([\w-]+)/g)].map(m=>m[1]));
+ const a=snap();for(const m of r.getAnimations())if(!own.length||own.includes(m.animationName))m.currentTime=f.seconds*1000-1;const b=snap();let jump=0,fade=0;
  a.forEach((p,i)=>{const q=b[i];if(p[5]||p[4]<.02&&q[4]<.02||p[2]-p[0]===0)return;fade=Math.max(fade,Math.abs(p[4]-q[4]));jump=Math.max(jump,...[0,1,2,3].map(n=>Math.abs(p[n]-q[n])))});
  report[n].jump=jump;report[n].fade=fade;report[n].count=r.getAnimations().length});
 document.getElementById('l').remove();
@@ -227,7 +230,7 @@ def main(argv=None):
     except NotSeen as e: reports, unseen = [], str(e)
     for f, r in zip(good, reports):
         f['problems'] += once(r['out'])
-        if r['jump'] > 1.5 or r['fade'] > .04: f['problems'].append(dict(kind='file', what=f'the loop jumps: the end is {r["jump"]:.0f}px and {r["fade"]:.0%} away from the start', fix='save the film with f.save(), which adds the ending; do not change the SVG by hand'))
+        if r['jump'] > 1.5 or r['fade'] > .04: f['problems'].append(dict(kind='file', what=f'the loop jumps: the end is {r["jump"]:.0f}px and {r["fade"]:.0%} away from the start', fix='this is a fault in followshot, not in your script: tell the user' if f['film'] else 'f.save() closes the loop, so this file was changed afterwards: draw it again, and do not change the SVG by hand'))
         f['notes'] += once(r['small'])
         before = set()
         for m in r['moments']:

@@ -10,7 +10,9 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-import hints
+import followshot
+
+hints = followshot.part('hints')
 
 SKIP = {'node_modules', 'dist', 'build', 'out', 'target', 'vendor', 'venv', 'env', '__pycache__', 'coverage', 'Pods', 'DerivedData', 'site-packages', 'followshot'}
 CODE = {'.css', '.scss', '.sass', '.less', '.html', '.vue', '.svelte', '.jsx', '.tsx', '.js', '.ts', '.swift', '.kt', '.dart', '.py', '.rb', '.go', '.rs', '.xml', '.toml', '.json', '.qml', '.xaml'}
@@ -66,16 +68,18 @@ def facts(root):
             got = {k: data.get(k) for k in ('name', 'description')} if isinstance(data, dict) else {}
         else: got = {k: (m[1].strip().strip('"\'') if (m := re.search(rf'^{k}\s*[:=]\s*(.+)$', text, re.M)) else None) for k in ('name', 'description')}
         if isinstance(got.get('name'), str) and got['name']: names.append((got['name'], at(p)))
-        if isinstance(got.get('description'), str) and got['description']: said.append((got['description'], at(p)))
+        if isinstance(got.get('description'), str) and got['description']: said.append((got['description'], at(p), str(got.get('name')).split('/')[-1].lower()))
     if main:
         lines = re.sub(r'```.*?```|<!--.*?-->', lambda m: '\n' * m[0].count('\n'), read(main), flags=re.S).splitlines()
         plain = [re.sub(r'\s+', ' ', re.sub(r'<h1[^>]*>', '# ', re.sub(r'<(?!h1)[^>]+>|!\[[^\]]*\]\([^)]*\)|\[!\[.*?\]\(.*?\)|[*_`]', '', re.sub(r'\[([^\]!]*)\]\([^)]*\)', r'\1', l)))).strip() for l in lines]
         head = next(((n, l.lstrip('# ')) for n, l in enumerate(plain) if re.match(r'#\s+\S', l)), None)
         if head: names.insert(0, (head[1], at(main, head[0] + 1)))
         first = next(((n, l) for n, l in enumerate(plain) if n > (head[0] if head else -1) and len(l) > (8 if letters(l) != 'Latin letters' else 20) and l[0] not in '#|-+>=' and not re.match(r'(npx|npm|pip|git|brew|curl) ', l)), None)
-        if first: said.append((first[1], at(main, first[0] + 1)))
+        title = head[1].lower() if head else ''
+        said.sort(key=lambda s: s[2] != title)  # a second tool in the same folder may describe only itself
+        if first: said.insert(sum(s[2] == title for s in said), (first[1], at(main, first[0] + 1)))
     out.append(('name', *(names[0] if names else (None, ''))))
-    out.append(('in one line', *(said[0] if said else (None, ''))))
+    out.append(('in one line', *(said[0][:2] if said else (None, ''))))
     for p in readmes[:4]: out.append(('README', letters(read(p)), at(p)))
     if not readmes: out.append(('README', None, ''))
     linked = read(main) if main else ''

@@ -31,7 +31,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-__version__ = '0.2.1'
+__version__ = '0.2.2'
 
 SAVED, DRY, RUNNER = [], False, False  # what the script saved; only listen, write nothing; followshot.py runs the script
 
@@ -70,6 +70,17 @@ def pick(what, word, choices):
     """The message for a word that is not on the list. A long list is only shown when there is no good guess."""
     near = guess(word, choices)
     return Mistake(f'{what}.{near}' if near and len(choices) > 12 else f'{what}.{near} Choose from: {", ".join(choices)}')
+
+
+def part(name):
+    """hints.py or project.py, from this folder and under a name of its own. Many projects have a hints.py too: neither may get the other's."""
+    own = f'followshot_{name}'
+    if own not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(own, Path(__file__).resolve().with_name(f'{name}.py'))
+        sys.modules[own] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[own])
+    return sys.modules[own]
 
 
 def script_line():
@@ -607,14 +618,20 @@ class Thing:
         t.ready = t.add(t.left, t.line_y(0) - size, size * 2, size * 1.2)  # waiting for the first command
         t.ready.text(0, size, prompt, size, 'term-green', 600, mono=True)
         t.ready.rect(width(prompt + ' ', size, mono=True) + 1, size * .12, size * .56, size * 1.16, 1, 'term-dim').loop('blink', 1.1)
+        def start(delay=0):  # something else stands in the first line now
+            if not any(e[2] == 'o' for e in t.ready.events): t.ready.hide(delay=delay, time=.05)
+        t.start_work = start
         def out(s, delay=0, how='fade', skip=0):
-            """s: text, or a list of (text, colour): green, red, amber, blue, dim, ink."""
+            """s: text, or a list of (text, colour): green, red, amber, blue, dim, ink. Before the first page it is a part of the opening picture."""
+            opening = not self.film.pages and not delay
+            if opening: t.ready.y += (1 + skip) * t.step
+            else: start(delay)
             t.row += skip
             pieces = [(p, 'term-ink') if isinstance(p, str) else (p[0], 'term-' + p[1]) for p in ([s] if isinstance(s, str) else s)]
             if t.line_y(t.row) > h - 10: self.film.warn(f'terminal line "{"".join(p[0] for p in pieces)[:30]}" is below the window: make the terminal {t.line_y(t.row) - h + 24:.0f} higher')
             line = t.text(t.left, t.line_y(t.row), pieces, size, 'term-ink', mono=True)
             t.row += 1
-            return line.show(how, delay, .12 if how == 'fade' else None)
+            return line if opening else line.show(how, delay, .12 if how == 'fade' else None)
         t.print = out
         return t
 
@@ -995,7 +1012,7 @@ class Film(Thing):
         """Type a command in a terminal and press return."""
         self._begin()
         if 'line_y' not in vars(term): raise Mistake('f.run() needs a terminal: term = f.terminal(0, 0, 620, 360), then f.run(term, "command")')
-        if term.row == 0: term.ready.hide(time=.05)
+        term.start_work()
         line = self.type(term, command, prompt=term.prompt, **how)
         line.caret.hide(time=.05)
         term.row += 1
@@ -1255,9 +1272,7 @@ class Film(Thing):
         if DRY: return self
         path.parent.mkdir(parents=True, exist_ok=True)
         for theme, file in files.items(): file.write_text(svgs[theme], encoding='utf-8')
-        if not RUNNER:
-            import hints
-            hints.drawn(SAVED[-1:], sys.argv[0])
+        if not RUNNER: part('hints').drawn(SAVED[-1:], sys.argv[0])
         return self
 
 
@@ -1296,10 +1311,10 @@ def play(script, dry=False):
     before = sys.path[:], sys.argv[:]
     sys.path.insert(0, here)
     import followshot  # this file comes first, even if the script has the same name
-    import hints  # noqa: F401
     followshot.SAVED.clear()
     followshot.DRY, followshot.RUNNER = dry, True
-    sys.path[0], sys.argv = str(script.resolve().parent), [str(script)]
+    sys.path[:] = [str(script.resolve().parent)] + [p for p in before[0] if str(Path(p or '.').resolve()) != here]  # "import check" in a script means the check.py of its project
+    sys.argv = [str(script)]
     try: runpy.run_path(str(script), run_name='__main__')
     except SystemExit as e:
         if e.code not in (None, 0): raise
@@ -1309,9 +1324,9 @@ def play(script, dry=False):
 
 def main(argv):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import hints
+    import followshot  # noqa: F401  the one the script will get
     sys.path.pop(0)
-    return hints.run(argv, play)
+    return part('hints').run(argv, play)
 
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
