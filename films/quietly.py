@@ -63,7 +63,7 @@ def film(lang='en'):
     icon = wav('interview.wav', '#6A4DF5')
 
     f.page(t('Drop it in.', '拖进来。'))
-    f.drag(icon, 226, 70, see=(20, 40, 640, 330), at=(.5, .4))
+    f.drag(icon, 226, 70, see=(24, 52, 624, 304), at=(.5, .4))
     icon.hide('pop'); empty.hide()
     view.show('rise', delay=.1); panel.show(delay=.2)
     f.wait(1)

@@ -84,13 +84,13 @@ def film(lang='en'):
     s = Scene(f.browser(0, 0, 780, 404, 'halfpast.app/new'), lang)
 
     f.page(t('Four people. Four time zones.', '四个人，四个时区。'))
-    f.look((0, 130, 620, 270))
+    f.look((0, 134, 600, 258))
     for n, r in enumerate(s.rows): r.to(dx=6, delay=.5 + n * .12, time=.2); r.to(dx=0, delay=.7 + n * .12, time=.3)
     f.wait(2.1)
 
     f.page(t('Drag until it is all green.', '拖到全绿为止。'))
-    f.point((X(BEGIN) - 30, 122, 60, 32), see=(170, 106, 600, 286))
-    s.drag((170, 106, 600, 286))
+    f.point((X(BEGIN) - 30, 122, 60, 32), see=(205, 113, 555, 266))
+    s.drag((205, 113, 555, 266))
     f.wait(1.1)
 
     f.page(t('Book it once.', '订一次就好。'))
