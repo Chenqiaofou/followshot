@@ -1,0 +1,12 @@
+{
+  "name": "followshot",
+  "description": "Product films for your README.",
+  "owner": { "name": "chen256843-arch" },
+  "plugins": [
+    {
+      "name": "followshot",
+      "source": "./",
+      "description": "Say one sentence, get a film that plays in your README."
+    }
+  ]
+}
