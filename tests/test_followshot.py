@@ -1,4 +1,5 @@
 """python3 -m unittest discover tests        The picture tests need Chrome, Chromium or Edge and are skipped without it."""
+import html
 import io
 import json
 import os
@@ -198,9 +199,11 @@ class AnyAgent(unittest.TestCase):
         (self.home / 'docs').mkdir()
         shutil.copy(SKILL / 'assets/example.py', self.home / 'docs/film.py')
 
+    speaks = {}  # what the system writes to a pipe; the classes below stand for other systems
+
     def run_it(self, script, *words, **env):
         clean = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
-        return subprocess.run([sys.executable, str(self.skill / 'scripts' / script), *words], cwd=self.home, env=dict(clean, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return subprocess.run([sys.executable, str(self.skill / 'scripts' / script), *words], cwd=self.home, env=dict(clean, **self.speaks, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def test_a_script_finds_the_engine_by_itself(self):
         out = self.run_it('followshot.py', 'docs/film.py')
@@ -231,12 +234,27 @@ class AnyAgent(unittest.TestCase):
         self.assertIn(b'Draw the film first', self.run_it('check.py', 'docs/film.py').stdout)
         self.assertIn(b'is a finished film', self.run_it('followshot.py', 'docs/demo-light.svg').stdout)
 
-    def test_a_console_that_knows_no_chinese(self):
-        (self.home / 'docs/zh.py').write_text("from followshot import Film\nf = Film('\u7247\u5b50', '\u4e00\u53e5\u8bdd', lang='zh')\nw = f.window(0, 0, 700, 380)\nf.page('\u4e00')\nf.click(w.button(9, 60, '\u597d'))\nf.save('docs/zh')\n", encoding='utf-8')
-        out = self.run_it('followshot.py', 'docs/zh.py', PYTHONIOENCODING='cp1252')
+    def test_letters_arrive_whole(self):
+        """Read as UTF-8, whatever the system writes, the way most agents do."""
+        words = '\u7247\u5b50'
+        (self.home / 'docs/zh.py').write_text(f"from followshot import Film\nf = Film('{words}', '\u4e00\u53e5\u8bdd', lang='zh')\nw = f.window(0, 0, 700, 380)\nf.page('\u4e00')\nf.click(w.button(9, 60, '\u597d'))\nf.wait(1.5)\nf.save('docs/zh')\n", encoding='utf-8')
+        out = self.run_it('followshot.py', 'docs/zh.py')
         self.assertEqual(out.returncode, 0, out.stdout)
-        out = self.run_it('check.py', 'docs/zh-light.svg', '--script', 'docs/zh.py', PYTHONIOENCODING='cp1252', CHROME=sys.executable)
-        self.assertIn(b'alt="&#29255;&#23376;', out.stdout)
+        said = self.run_it('check.py', 'docs/zh-light.svg', '--script', 'docs/zh.py', '--words').stdout.decode('utf-8')
+        self.assertIn(f'alt="{words}: ', html.unescape(said))
+        if self.speaks: self.assertTrue(said.isascii(), said)
+
+    def test_the_command_works_under_a_name_that_is_not_ascii(self):
+        """The skill in the home folder of somebody whose name the console cannot write."""
+        home = self.home / '\u5f20\u4e09'
+        shutil.copytree(self.skill, home / '.agents/skills/followshot')
+        (home / 'app/docs').mkdir(parents=True)
+        shutil.copy(SKILL / 'assets/example.py', home / 'app/docs/film.py')
+        self.skill, self.home = home / '.agents/skills/followshot', home / 'app'
+        command = self.run_it('followshot.py', 'docs/film.py').stdout.decode('utf-8').splitlines()[-1].strip()
+        if self.speaks: self.assertIn('../.agents/skills/followshot/scripts/check.py', command)
+        out = subprocess.run(command, shell=True, cwd=self.home, env=dict(os.environ, CHROME=sys.executable), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(out.returncode, 3, out.stdout)
 
     def test_a_browser_that_cannot_start_is_not_a_pass(self):
         self.run_it('followshot.py', 'docs/film.py')
@@ -328,6 +346,10 @@ class AnyAgent(unittest.TestCase):
             else: self.assertEqual(re.sub(r'\d+', '0', sample), re.sub(r'\d+', '0', said))  # other fonts, other widths
 
 
+class WesternWindows(AnyAgent): speaks = dict(PYTHONIOENCODING='cp1252')
+class ChineseWindows(AnyAgent): speaks = dict(PYTHONIOENCODING='gbk')
+
+
 class Hints(unittest.TestCase):
     def test_commands_for_every_shell(self):
         self.assertEqual(hints.word('docs/film.py', False), 'docs/film.py')
@@ -341,6 +363,9 @@ class Hints(unittest.TestCase):
         self.assertEqual(hints.python('C:/Program Files/Python/python.exe', True, launcher), 'py -%d.%d' % sys.version_info[:2])
         self.assertEqual(hints.python('/opt/my python/python3', False, nothing), "'/opt/my python/python3'")
         self.assertEqual(hints.python(sys.executable, False, lambda n: sys.executable), 'python3')
+
+    def test_what_the_scripts_say_themselves_is_ascii(self):
+        for name in ('hints.py', 'project.py', 'check.py'): self.assertTrue((SKILL / 'scripts' / name).read_text(encoding='utf-8').isascii(), name)
 
     def test_words_from_a_project_are_a_quotation(self):
         self.assertEqual(hints.quote('one\n  "two"'), '"one \'two\'"')
