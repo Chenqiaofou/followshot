@@ -93,10 +93,10 @@ gemini skills install https://github.com/chen256843-arch/followshot.git --path s
 一段真实的输出，这部片子里有两处错（程序说的是英文）：
 
 ```
-PROBLEM  demo-light  34 KB, 12.22 s, 31 animations
-  x page 3, 8.37 s, line 41: "2 eggs, 300 g flour, 500 ml milk, a p..." is 126 px too wide for its box
+PROBLEM  demo-light  33 KB, 12.2 s, 31 animations
+  x page 3, 6.82 s, line 41: "2 eggs, 300 g flour, 500 ml milk, a p..." is 126 px too wide for its box
     fix: make the box 616 wide instead of 482 (w), the letters smaller (size), or say less
-  x page 3, 8.37 s, line 40: "Pancakes" and "Recipes" (line 42) are on top of each other
+  x page 3, 6.82 s, line 40: "Pancakes" and "Recipes" (line 42) are on top of each other
     fix: move one of them 20 px up or down, or hide() the old one when the new one comes
 
 Suggested next step: change docs/film.py, draw again, check again
