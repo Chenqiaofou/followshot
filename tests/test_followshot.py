@@ -228,12 +228,23 @@ class AnyAgent(unittest.TestCase):
         shutil.copytree(SKILL, self.skill, ignore=shutil.ignore_patterns('__pycache__'))
         (self.home / 'docs').mkdir()
         shutil.copy(SKILL / 'assets/example.py', self.home / 'docs/film.py')
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+        if self.speaks:  # Python reads this file when it starts: lines end as they do on Windows
+            (Path(tmp.name) / 'windows').mkdir()
+            (Path(tmp.name) / 'windows/sitecustomize.py').write_text("import sys\nsys.stdout.reconfigure(newline='\\r\\n')\n", encoding='utf-8')
+            self.env.update(self.speaks, PYTHONPATH=str(Path(tmp.name) / 'windows'))
 
     speaks = {}  # what the system writes to a pipe; the classes below stand for other systems
 
     def run_it(self, script, *words, **env):
-        clean = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
-        return subprocess.run([sys.executable, str(self.skill / 'scripts' / script), *words], cwd=self.home, env=dict(clean, **self.speaks, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return self.run_command([sys.executable, str(self.skill / 'scripts' / script), *words], **env)
+
+    def run_command(self, command, **env):
+        out = subprocess.run(command, shell=isinstance(command, str), cwd=self.home, env=dict(self.env, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if self.speaks and out.stdout: self.assertIn(b'\r\n', out.stdout)
+        out.stdout = out.stdout.replace(b'\r\n', b'\n')  # the end of a line is not a part of its last word
+        self.assertNotIn(b'\r', out.stdout)
+        return out
 
     def test_a_script_finds_the_engine_by_itself(self):
         out = self.run_it('followshot.py', 'docs/film.py')
@@ -286,7 +297,7 @@ class AnyAgent(unittest.TestCase):
         self.skill, self.home = home / '.agents/skills/followshot', home / 'app'
         command = self.run_it('followshot.py', 'docs/film.py').stdout.decode('utf-8').splitlines()[-1].strip()
         if self.speaks: self.assertIn('../.agents/skills/followshot/scripts/check.py', command)
-        out = subprocess.run(command, shell=True, cwd=self.home, env=dict(os.environ, CHROME=sys.executable), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = self.run_command(command, CHROME=sys.executable)
         self.assertEqual(out.returncode, 3, out.stdout)
 
     def test_a_browser_that_cannot_start_is_not_a_pass(self):
@@ -351,7 +362,7 @@ class AnyAgent(unittest.TestCase):
     @unittest.skipUnless(check.find_browser(), 'no browser')
     def test_the_printed_commands_work_as_they_are(self):
         said = self.run_it('followshot.py', 'docs/film.py').stdout.decode()
-        out = subprocess.run(said.splitlines()[-1].strip(), shell=True, cwd=self.home, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = self.run_command(said.splitlines()[-1].strip())
         self.assertEqual(out.returncode, 0, out.stdout)
         said = out.stdout.decode()
         self.assertLessEqual(len(said.splitlines()), 12)
@@ -367,7 +378,7 @@ class AnyAgent(unittest.TestCase):
             text = text.replace(right, wrong)
         script.write_text(text, encoding='utf-8')
         self.run_it('followshot.py', 'docs/film.py')
-        said = self.run_it('check.py', 'docs/demo-light.svg', '--script', 'docs/film.py').stdout.decode().replace('\r', '').strip()
+        said = self.run_it('check.py', 'docs/demo-light.svg', '--script', 'docs/film.py').stdout.decode().strip()
         said = '\n'.join('  python3 .agents/' + line.split('.agents/')[1] if '.agents/' in line else line for line in said.splitlines())  # another machine calls Python by another name
         if os.environ.get('WRITE_README'):  # after a change to the output: WRITE_README=1 python3 -m unittest tests.test_followshot
             for name in ('README.md', 'README.zh-CN.md'):
