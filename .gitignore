@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+*-sheet.png
+/预览.html
+/进度.md
+/本地/
