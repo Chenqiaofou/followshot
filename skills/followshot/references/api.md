@@ -24,13 +24,13 @@ Draw the opening picture first. Then `f.page(...)` starts the first page (the ti
 | Direct | |
 |---|---|
 | `f.page('Drop it in.')` | the next sentence; what follows belongs to it |
-| `f.click(thing, see=, zoom=, at=(.5, .55), still=False)` | go there and click. `f.tap` is the same. `see`: what the camera frames, a thing or a box `(x, y, w, h)` in the world. Without it the camera goes to the thing, or stays if the thing is already well in the picture |
+| `f.click(thing, see=, zoom=, at=None, still=False)` | go there and click. A small thing with words is clicked at its lower right, so they stay readable; `at=(.5, .5)` is the middle. `f.tap` is the same. `see`: what the camera frames, a thing or a box `(x, y, w, h)` in the world. Without it the camera goes to the thing, or stays if the thing is already well in the picture |
 | `f.point(thing, ...)` | go there, do not click |
 | `f.drag(thing, dx, dy, time=.9, see=)` | pick up and move, counted from where it is now |
 | `f.slide(slider, .8, time=.9, see=)` | drag a slider to a value from 0 to 1 |
 | `f.type(field, 'words', speed=.055, see=)` | type into a `field`. Returns the text (`.hide()`, `.caret.hide()`) |
 | `f.run(term, 'command', see=)` | type into a `terminal` and press return |
-| `f.look(thing or box, zoom=, time=)` | move only the camera. A box is framed exactly; about 2:1 fits best |
+| `f.look(thing or box, zoom=, time=)` | move only the camera. All of a box stays in the picture; about 2:1 fills it best |
 | `f.home()` | back to the whole picture |
 | `f.wait(1.2)` | let people look |
 | `f.save('docs/demo')` | write both files. The ending (pull back, title) is added for you |
@@ -69,7 +69,7 @@ Windows: `browser(x, y, w, h, 'url')` content below y=48 · `window(x, y, w, h, 
 | `card(x, y, w, h, r=14)` | a panel with a shadow |
 | `button(x, y, 'Save', icon=None, look='solid', size=15)` | `solid`, `dark`, `soft`, `plain`. `.say('Saved', icon='check')` changes the word, not the width: give `w=` if the new one is longer |
 | `field(x, y, w, 'hint', h=40, icon=None)` | an input, for `f.type` |
-| `toggle(x, y, on=False)` | `.turn(True)` |
+| `toggle(x, y, on=False, color='green')` | `.turn(True)` |
 | `slider(x, y, w, value)` | for `f.slide` |
 | `progress(x, y, w, value=0)` | `.fill.to(wide=1, time=2)` |
 | `spinner(x, y, r)` | turns by itself |
